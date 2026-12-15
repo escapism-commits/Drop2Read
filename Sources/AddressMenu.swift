@@ -1,0 +1,172 @@
+import AppKit
+
+private final class AddressMenuRow: NSView {
+    var highlighted = false { didSet { if highlighted != oldValue { needsDisplay = true } } }
+
+    init(height: CGFloat) {
+        // AppKit measures the view with menu margins, then expands it to the full field width.
+        super.init(frame: NSRect(x: 0, y: 0, width: 396, height: height))
+        autoresizingMask = .width
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSImageView ? self : hit
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // The leading symbol and padding are part of the primary command.
+        guard let item = enclosingMenuItem, !item.isSeparatorItem, item.isEnabled,
+              let menu = item.menu else { return }
+        let index = menu.index(of: item)
+        menu.cancelTracking()
+        if index >= 0 { menu.performActionForItem(at: index) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.fieldSurface.setFill()
+        bounds.fill()
+        if enclosingMenuItem?.isSeparatorItem == true {
+            NSColor.separatorColor.setFill()
+            NSRect(x: 12, y: floor(bounds.midY), width: bounds.width - 24, height: 1).fill()
+            return
+        }
+        let current = enclosingMenuItem?.state == .on
+        guard current || highlighted else { return }
+        let theme = KindleTheme.current
+        let color = current ? theme.background : .clear
+        let area = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6)
+        color.inDarkMode(current ? theme.lightAccent.withAlphaComponent(0.17) : .clear).setFill()
+        area.fill()
+        if highlighted {
+            accent.withAlphaComponent(0.12).setFill()
+            area.fill()
+            theme.emphasis.withAlphaComponent(0.65).setStroke()
+            area.stroke()
+        }
+    }
+}
+
+final class AddressMenu: NSMenu, NSMenuDelegate {
+    static let fieldWidth: CGFloat = 432
+    static let pickerInset: CGFloat = 18.5
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        for entry in items {
+            let active = entry === item && entry.isEnabled && !entry.isSeparatorItem
+            (entry.view as? AddressMenuRow)?.highlighted = active
+            // Custom menu views contain multiple buttons. Return always selects the primary action.
+            let key = active ? "\r" : ""
+            if entry.keyEquivalent != key { entry.keyEquivalent = key }
+        }
+    }
+
+    private let select: (String) -> Void
+    private let add: (() -> Void)?
+    private let remove: ((String) -> Void)?
+
+    static var addKindleTitle: String { localized("Добавить адрес Kindle", "Add") }
+    static var addSenderTitle: String { localized("Добавить адрес отправителя", "Add Mail Account…") }
+
+    init(addresses: [String], currentAddress: String, addTitle: String = AddressMenu.addKindleTitle,
+         add: (() -> Void)? = nil, remove: ((String) -> Void)? = nil, select: @escaping (String) -> Void) {
+        self.select = select
+        self.add = add
+        self.remove = remove
+        super.init(title: "")
+        delegate = self
+        minimumWidth = Self.fieldWidth
+        let selected = currentAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        for address in addresses {
+            let item = NSMenuItem(title: address, action: #selector(choose(_:)), keyEquivalent: "")
+            item.keyEquivalentModifierMask = []
+            item.target = self
+            item.state = address.caseInsensitiveCompare(selected) == .orderedSame ? .on : .off
+            item.view = addressRow(address, selected: item.state == .on)
+            addItem(item)
+        }
+        if add != nil && !addresses.isEmpty {
+            let divider = NSMenuItem.separator()
+            divider.view = AddressMenuRow(height: 7)
+            divider.view?.frame.size.width = Self.fieldWidth
+            addItem(divider)
+        }
+        if add != nil {
+            let item = NSMenuItem(title: addTitle, action: #selector(addAddress), keyEquivalent: "")
+            item.view = addressRow(addTitle, selected: false, adding: true)
+            item.keyEquivalentModifierMask = []
+            item.setAccessibilityLabel(addTitle)
+            item.target = self
+            addItem(item)
+        }
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    @objc private func addAddress() {
+        cancelTracking()
+        add?()
+    }
+
+    private func addressRow(_ address: String, selected: Bool, adding: Bool = false) -> NSView {
+        let row = AddressMenuRow(height: 28)
+        if selected || adding {
+            let mark = NSImageView(frame: NSRect(x: 9, y: 7, width: 14, height: 14))
+            mark.image = NSImage(systemSymbolName: adding ? "plus" : "checkmark", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+            mark.contentTintColor = KindleTheme.current.emphasis
+            mark.setAccessibilityElement(false)
+            row.addSubview(mark)
+        }
+
+        let removable = !adding && remove != nil
+        let action = adding ? #selector(addAddress) : #selector(chooseAddress(_:))
+        let pick = NSButton(title: address, target: self, action: action)
+        pick.frame = NSRect(x: 28, y: 0, width: row.bounds.width - 28 - (removable ? 36 : 10), height: 28)
+        pick.autoresizingMask = .width
+        pick.isBordered = false
+        pick.alignment = .left
+        pick.font = .systemFont(ofSize: 13)
+        pick.toolTip = address
+        pick.setAccessibilityLabel(address)
+        if let cell = pick.cell as? NSButtonCell {
+            cell.usesSingleLineMode = true
+            cell.lineBreakMode = .byTruncatingMiddle
+        }
+        if selected { pick.setAccessibilityHelp(localized("Текущий адрес", "Current address")) }
+        row.addSubview(pick)
+        guard removable else { return row }
+        let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+            .applying(.init(hierarchicalColor: .secondaryLabelColor))
+        let cross = NSButton(
+            image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?.withSymbolConfiguration(config) ?? NSImage(),
+            target: self, action: #selector(removeAddress(_:))
+        )
+        cross.frame = NSRect(x: row.bounds.width - Self.pickerInset - 13.5, y: 1, width: 27, height: 26)
+        cross.autoresizingMask = .minXMargin
+        cross.isBordered = false
+        cross.contentTintColor = .secondaryLabelColor
+        cross.identifier = NSUserInterfaceItemIdentifier(address)
+        cross.toolTip = localized("Удалить \(address)", "Remove \(address)")
+        cross.setAccessibilityLabel(localized("Удалить \(address)", "Remove \(address)"))
+        row.addSubview(cross)
+        return row
+    }
+
+    @objc private func chooseAddress(_ button: NSButton) {
+        cancelTracking()
+        select(button.title)
+    }
+
+    @objc private func removeAddress(_ button: NSButton) {
+        guard let address = button.identifier?.rawValue else { return }
+        cancelTracking()
+        remove?(address)
+    }
+
+    @objc private func choose(_ item: NSMenuItem) {
+        select(item.title)
+    }
+}
