@@ -1,0 +1,12 @@
+.DS_Store
+*.app/
+*.dmg
+*.zip
+*.p12
+*.p8
+*.mobileprovision
+.env
+.build/
+.venv/
+__pycache__/
+dist/
