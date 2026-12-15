@@ -50,3 +50,8 @@ else
     } > "$scratch/sender-tests.applescript"
     osascript "$scratch/sender-tests.applescript"
 fi
+
+# The website tests are optional on Macs with only the Swift toolchain.
+if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)'; then
+    node Tests/Landing.cjs
+fi
