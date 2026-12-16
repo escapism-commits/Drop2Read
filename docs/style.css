@@ -99,7 +99,7 @@ header .langs a{display:grid;place-items:center;width:39px;height:28px;padding:0
  .art{margin:0;font-size:1.38vw}
 }
 @media(max-width:639px),(max-width:735px) and (min-height:901px){
- .hero{padding-block:20px 16px}
+ .hero{padding-block:32px 16px}
  .art{margin-top:20px}
  .top{--landscape:150% 30%}
  .steps{padding-top:24px}
