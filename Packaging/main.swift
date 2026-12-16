@@ -13,7 +13,7 @@ NSRect(x: 0, y: 272, width: 640, height: 112).fill()
 func label(_ text: String, _ x: CGFloat, _ y: CGFloat, size: CGFloat, weight: NSFont.Weight, color: NSColor) {
     (text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
 }
-label("Отправить в Kindle", 36, 308, size: 31, weight: .bold, color: ink)
+label("Drop2Read", 36, 308, size: 31, weight: .bold, color: ink)
 if let context = NSGraphicsContext.current?.cgContext {
     context.setFillColor(green.withAlphaComponent(0.35).cgColor)
     for (x,y,w) in [(539,325,57),(586,352,23),(486,313,20),(573,298,12)] {

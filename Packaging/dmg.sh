@@ -23,15 +23,15 @@ cleanup() {
 }
 trap cleanup EXIT
 xcrun swiftc -module-cache-path "${KINDLE_MODULE_CACHE:-$work/cache}" Sources/KindleGlyph.swift Packaging/main.swift -o "$work/background"
-hdiutil create -size 64m -fs HFS+ -volname 'Отправить в Kindle' "$work/install.dmg"
+hdiutil create -size 64m -fs HFS+ -volname 'Drop2Read' "$work/install.dmg"
 hdiutil attach -nobrowse -noautoopen -mountpoint "$mount" "$work/install.dmg"
 attached=1
 mkdir "$mount/.background"
 "$work/background" "$mount/.background/Matcha.tiff"
-ditto --noextattr --noqtn "$app" "$mount/Отправить в Kindle.app"
+ditto --noextattr --noqtn "$app" "$mount/Drop2Read.app"
 ln -s /Applications "$mount/Applications"
 python3 Packaging/Layout.py "$mount"
-codesign --verify --deep --strict --all-architectures "$mount/Отправить в Kindle.app"
+codesign --verify --deep --strict --all-architectures "$mount/Drop2Read.app"
 hdiutil detach "$mount"
 attached=0
 hdiutil convert "$work/install.dmg" -format UDZO -imagekey zlib-level=9 -o "$output"
