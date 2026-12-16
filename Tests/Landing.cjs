@@ -10,9 +10,12 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(page.includes('href="#faq">FAQ</a>'));
   assert.equal(page.match(/book\.epub/g)?.length, 2);
   assert(!page.includes('Книга.epub'));
+  assert.equal(page.split('>Drop2Read</a>').length, 3);
+  assert(page.includes('<title>Drop2Read'));
+  assert(page.includes('Drop2Read</div>'));
   assert(page.includes(language === 'ru' ? 'работает из России' : 'works from Russia'));
   if (language === 'en') assert(!/[а-яё]/i.test(page));
-  for (const link of ['./', 'en.html', 'Send-to-Kindle-1.10.0.dmg', '/stargazers']) {
+  for (const link of ['./', 'en.html', '/releases/latest', '/stargazers']) {
     assert(page.includes(link + '"'), link);
   }
   assert(page.includes('id="stars" hidden'));
@@ -34,7 +37,7 @@ async function counts(payload) {
   });
   vm.runInContext(script, ctx);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests, ['https://api.github.com/repos/escapism-commits/send-to-kindle-mac']);
+  assert.deepEqual(requests, ['https://api.github.com/repos/escapism-commits/Drop2Read']);
   return nodes.stars.hidden === false ? nodes.stars.textContent : null;
 }
 (async () => {

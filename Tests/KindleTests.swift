@@ -214,14 +214,14 @@ struct KindleTests {
         let en = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "sender@example.com", closesMail: true)
         en.restoreViewState(from: ru)
         guard let window = en.window, let view = window.contentView, let fields = addressForm(in: view),
-              let guide = view.subviews.compactMap({$0 as? NSButton}).first(where: {$0.title == "How do I use the extension?"}),
+              let guide = view.subviews.compactMap({$0 as? NSButton}).first(where: {$0.title == "How do I use the app?"}),
               let palette = view.subviews.first(where: {$0.identifier?.rawValue == "AppearanceRows"}) else {
             throw TestFailure(message: "Не найден английский интерфейс")
         }
         try expect(!saved && fields.subviews.compactMap({ $0 as? NSTextField }).contains {
             $0.accessibilityLabel() == "Kindle address" && $0.stringValue == "draft@kindle.com"
         }, "Переключение языка не должно терять или сохранять черновик")
-        try expect(window.title == "Send to Kindle" && fields.subviews.compactMap({$0 as? NSButton}).contains {
+        try expect(window.title == "Drop2Read" && fields.subviews.compactMap({$0 as? NSButton}).contains {
             $0.toolTip?.contains("Amazon account") == true
         }, "Подсказки и заголовки должны переводиться при переключении")
         window.animationBehavior = .none
@@ -235,7 +235,7 @@ struct KindleTests {
             throw TestFailure(message: "Нет английской инструкции")
         }
         try checkGuideAlignment(dialog, text, close)
-        try expect(plainGuide(text.string).hasPrefix("About the extension\n") && plainGuide(text.string).contains("switch between them as needed") &&
+        try expect(plainGuide(text.string).hasPrefix("About the app\n") && plainGuide(text.string).contains("switch between them as needed") &&
                    plainGuide(text.string).contains("Limits") && !plainGuide(text.string).contains("Delivery status") && plainGuide(text.string).contains("control Mail") &&
                    plainGuide(text.string).contains("Add Mail Account…") && plainGuide(text.string).contains("up to \(KindleSelection.maxAttachments) files") &&
                    plainGuide(text.string).contains("over \(KindleSelection.maxMegabytes) MB") && !plainGuide(text.string).contains("Почт") &&
@@ -283,7 +283,7 @@ struct KindleTests {
                    MailDeliveryStatus.outbox.title == "Queued" && MailDeliveryStatus.notSent.title == "Not sent",
                    "Статусы текущей отправки должны переводиться")
         let split = FinderSendCommand(urls: Array(repeating: file, count: 26))
-        try expect(split.title == "Send to Kindle (2 emails)",
+        try expect(split.title == "Drop2Read (2 emails)",
                    "Число писем в английском меню Finder")
         en.onLanguageChange = { AppLanguage.current = $0 }
         englishTabs.selectedSegment = 0
@@ -295,7 +295,7 @@ struct KindleTests {
             let command = FinderSendCommand(urls: [file])
             let menu = command.makeMenu(target: en, send: NSSelectorFromString("testSend:"), selectionTag: 1)
             try expect(menu.numberOfItems == 1 && menu.items[0].isEnabled &&
-                       menu.items[0].title == (language == .russian ? "Отправить на Kindle" : "Send to Kindle"),
+                       menu.items[0].title == ("Drop2Read"),
                        "В Finder должна оставаться одна команда на выбранном языке")
         }
     }
@@ -341,7 +341,7 @@ struct KindleTests {
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
         guard let window = controller.window, let content = window.contentView,
               let header = content.subviews.first(where: { $0.identifier?.rawValue == "HeaderBackground" }),
-              let link = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться расширением?", "How do I use the extension?") }) else {
+              let link = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться приложением?", "How do I use the app?") }) else {
             throw TestFailure(message: "Шапка или ссылка не найдены")
         }
         let labels = content.subviews.compactMap { $0 as? NSTextField }
@@ -490,12 +490,12 @@ struct KindleTests {
         let links = document.subviews.compactMap { $0 as? NSButton }
         let labels = document.subviews.compactMap { $0 as? NSTextField }
         let titles = AppLanguage.current == .russian
-            ? ["Адрес Kindle и почта отправителя", "Включение расширения", "Отправка книг на Kindle", "Ограничения"]
-            : ["Kindle address and sender email", "Extension setup", "Sending books to Kindle", "Limits"]
-        let about = localized("О расширении", "About the extension")
+            ? ["Адрес Kindle и почта отправителя", "Настройка Finder", "Отправка книг на Kindle", "Ограничения"]
+            : ["Kindle address and sender email", "Finder setup", "Sending books to Kindle", "Limits"]
+        let about = localized("О приложении", "About the app")
         let contents = [about] + titles
-        let introduction = localized("Расширение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Отправить на Kindle» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
-                                     "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Send to Kindle” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
+        let introduction = localized("Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Drop2Read» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
+                                     "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Drop2Read” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
         try expect(plainGuide(text.string).hasPrefix(about + "\n" + introduction + "\n"), "Введение должно объяснять выбор команды Finder")
         try checkBreaks(text, title, links)
         let files = localized("\(KindleSelection.maxAttachments) файлов", "\(KindleSelection.maxAttachments) files")
@@ -586,7 +586,7 @@ struct KindleTests {
         let boxes = document.subviews.compactMap { $0 as? NSBox }.filter { $0.boxType == .custom }.sorted { $0.frame.minY < $1.frame.minY }
         try expect(boxes.count == 3, "Нужны подсказки для двух адресов и разрешений")
         let examples = document.subviews.compactMap { $0 as? NSImageView }.sorted { $0.frame.minY < $1.frame.minY }
-        try expect(examples.count == 3, "Нужны два снимка адресов и снимок расширения")
+        try expect(examples.count == 3, "Нужны два снимка адресов и пример настройки Finder")
         let sectionTitles = [localized("Настройка", "Setup"), localized("Отправка", "Sending"), about]
         let guideBody = plainGuide(storage.string)
         var offset = 0
@@ -674,14 +674,14 @@ struct KindleTests {
         let formatList = "(" + KindleSelection.supportedFormats.joined(separator: ", ") + ")"
         let formatWarning = localized(
             "Выбирай файлы поддерживаемых форматов \(formatList), иначе отправка будет недоступна.",
-            "Select only files in supported formats \(formatList), or the Send to Kindle command will be unavailable.")
+            "Select only files in supported formats \(formatList), or the Drop2Read command will be unavailable.")
         try expect(instructions.contains(titles[3] + "\n" + formatWarning + "\n"),
                    "В ограничениях нужны все форматы в скобках и пояснение о блокировке отправки")
         let steps = "1.\t\(first)\n\(detail)\n2.\t\(second)\n\(senderDetail)\n"
         try expect(instructions.contains(titles[0] + "\n" + steps + titles[1] + "\n3.\t") &&
                    !instructions.contains("4.\t") && instructions.components(separatedBy: first).count == 2 &&
                    instructions.components(separatedBy: second).count == 2,
-                   "Нужны два шага с подсказками без повторов, включение расширения — шаг 3")
+                   "Нужны два шага с подсказками без повторов, настройка Finder — шаг 3")
         let permissions = localized(
             "При выборе отправителя или первой отправке разреши приложению управлять «Почтой» и предоставь доступ к папке с книгами.",
             "When you choose a sender or send books for the first time, allow the app to control Mail and grant it access to the folder containing your books.")
@@ -708,16 +708,15 @@ struct KindleTests {
         let labelsForExamples = [localized("Адрес Kindle", "Kindle address"), localized("Адрес отправителя", "Sender address")]
         let extensionImage = examples[2]
         let end = (instructions as NSString).range(of: sectionTitles[1] + "\n").location - 2
-        guard let photo = extensionImage.image, let photoRep = photo.representations.first else {
+        guard let photo = extensionImage.image else {
             throw TestFailure(message: "Нет снимка системных настроек")
         }
         try expect(instructions.contains(localized("«Источники файлов»", "File Providers")) &&
-                   photoRep.pixelsWide == 1012 && photoRep.pixelsHigh == 98 &&
-                   abs(photo.size.width / photo.size.height - 1012.0 / 98) < 0.001 &&
+                   extensionImage.accessibilityLabel()?.contains("Drop2Read") == true && photo.size.height == 36 &&
                    extensionImage.frame.minX == box.frame.minX && extensionImage.frame.maxX == box.frame.maxX &&
                    extensionImage.frame.minY > text.frame.minY + ink(at: end).upperBound &&
                    photo.size.width == extensionImage.frame.width - 20 && photo.size.height <= extensionImage.frame.height - 16 &&
-                   extensionImage.hitTest(.zero) == nil, "Снимок расширения должен помещаться под шагом 3 без искажений")
+                   extensionImage.hitTest(.zero) == nil, "Пример настройки Finder должен помещаться под шагом 3 без искажений")
         for (index, imageView) in examples.prefix(2).enumerated() {
             guard let bitmap = imageView.image?.representations.first as? NSBitmapImageRep else {
                 throw TestFailure(message: "Нет снимка поля \(index + 1)")
@@ -938,7 +937,7 @@ struct KindleTests {
         AppLanguage.current = language
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
         guard let window = controller.window, let content = window.contentView,
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться расширением?", "How do I use the extension?") }) else {
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться приложением?", "How do I use the app?") }) else {
             throw TestFailure(message: "Не найдена ссылка на инструкцию")
         }
         window.animationBehavior = .none
@@ -959,7 +958,7 @@ struct KindleTests {
                        "Инструкция должна учитывать ширину родительского окна")
             if language == .russian {
                 try expect(
-                       plainGuide(text.string).hasPrefix("О расширении\n") && plainGuide(text.string).contains("Отправка книг на Kindle") &&
+                       plainGuide(text.string).hasPrefix("О приложении\n") && plainGuide(text.string).contains("Отправка книг на Kindle") &&
                        plainGuide(text.string).contains("Ограничения") &&
                        plainGuide(text.string).contains("«Ваш аккаунт» → Send to Kindle Email") &&
                        plainGuide(text.string).contains("В поле «Адрес отправителя» выбери почту") &&
@@ -1229,8 +1228,8 @@ struct KindleTests {
         let limits = "До \(KindleSelection.maxMegabytes) МБ и \(KindleSelection.maxAttachments) файлов"
         let headerLabels = content.subviews.compactMap { $0 as? NSTextField }
         try expect(!headerLabels.contains { $0.stringValue == limits }, "Лимиты должны быть в инструкции")
-        guard let title = headerLabels.first(where: { $0.stringValue == "Отправка на Kindle" }),
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться расширением?" }) else {
+        guard let title = headerLabels.first(where: { $0.stringValue == "Drop2Read" }),
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться приложением?" }) else {
             throw TestFailure(message: "Заголовок или ссылка на инструкцию не найдены")
         }
         try expect(title.frame.minX + 3 == form.frame.minX && !content.subviews.contains { $0 is NSImageView } &&
@@ -1279,8 +1278,8 @@ struct KindleTests {
             }
             let labels = form.subviews.compactMap { $0 as? NSTextField }
             let expected = language == .russian
-                ? "Адрес недоступен в Почте. Выбери другой в настройках расширения."
-                : "Address unavailable in Mail. Choose another in the extension settings."
+                ? "Адрес недоступен в Почте. Выбери другой в настройках приложения."
+                : "Address unavailable in Mail. Choose another in the app settings."
             controller.showMissingSender(from: [])
             guard let feedback = labels.first(where: { $0.stringValue == expected }) else {
                 throw TestFailure(message: "Ошибка должна появляться и при удалении последнего аккаунта Почты")
@@ -1322,7 +1321,7 @@ struct KindleTests {
         guard let recipientTitle = labels.first(where: { $0.stringValue == "Адрес Kindle" }),
               let senderTitle = labels.first(where: { $0.stringValue == "Адрес отправителя" }),
               let recipientError = labels.first(where: { $0.stringValue == "Введи адрес вида name@kindle.com." }),
-              let senderFeedback = labels.first(where: { $0.stringValue == "Адрес недоступен в Почте. Выбери другой в настройках расширения." }) else {
+              let senderFeedback = labels.first(where: { $0.stringValue == "Адрес недоступен в Почте. Выбери другой в настройках приложения." }) else {
             throw TestFailure(message: "Ошибки обоих адресов должны быть видны")
         }
         try expect(recipientError.frame.minX == recipientTitle.frame.minX &&
@@ -1628,8 +1627,8 @@ struct KindleTests {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let unavailable = AppLanguage.current == .russian
-            ? "Адрес недоступен в Почте. Выбери другой в настройках расширения."
-            : "Address unavailable in Mail. Choose another in the extension settings."
+            ? "Адрес недоступен в Почте. Выбери другой в настройках приложения."
+            : "Address unavailable in Mail. Choose another in the app settings."
         try expect(feedback.stringValue == unavailable && feedback.textColor == .systemRed,
                    "После возврата должна сохраняться ошибка недоступного отправителя")
         try expect(fetches == 2 && controller.takeRefreshedSenderMenu() == nil,
@@ -1776,7 +1775,7 @@ struct KindleTests {
                   let data = context.data else { throw TestFailure(message: "Нет переключателя языка или Почты") }
             guard let window = controller.window,
                   let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: {
-                      $0.title == localized("Как пользоваться расширением?", "How do I use the extension?")
+                      $0.title == localized("Как пользоваться приложением?", "How do I use the app?")
                   }) else { throw TestFailure(message: "Нет ссылки на инструкцию") }
             window.animationBehavior = .none
             window.orderFront(nil)
@@ -2022,7 +2021,7 @@ struct KindleTests {
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: true,
                                               donationImage: image)
         guard let content = controller.window?.contentView,
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться расширением?" }),
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться приложением?" }),
               let qr = content.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton }).first(where: {
                   $0.accessibilityLabel() == "QR-код для поддержки автора"
               }),
@@ -2307,18 +2306,18 @@ struct KindleTests {
     private static func finderSplitCommand(_ directory: URL) throws {
         let books = try (1...22).map { try makeFile(directory, name: "book-\($0).epub", bytes: 10_000_000) }
         let single = FinderSendCommand(urls: Array(books.prefix(1)))
-        try expect(single.isEnabled && !single.selection.split && single.title == "Отправить на Kindle",
+        try expect(single.isEnabled && !single.selection.split && single.title == "Drop2Read",
                    "Для одного письма основной пункт должен остаться обычным")
         for (count, label) in [(2, "2 письма"), (5, "5 писем"), (11, "11 писем"), (21, "21 письмо"), (22, "22 письма")] {
             let selected = Array(books.prefix(count))
             let command = FinderSendCommand(urls: selected)
-            try expect(command.isEnabled && command.title == "Отправить на Kindle (\(label))" &&
+            try expect(command.isEnabled && command.title == "Drop2Read (\(label))" &&
                        command.selection.split && command.selection.urls == selected && command.selection.readerID == nil,
                        "Основная команда должна разбивать подборку для читалки по умолчанию")
         }
         let oversized = try makeFile(directory, name: "oversized.epub", bytes: 18_000_001)
         let blocked = FinderSendCommand(urls: [books[0], oversized])
-        try expect(!blocked.isEnabled && !blocked.selection.split && blocked.title == "Отправить на Kindle (файл больше 18 МБ)",
+        try expect(!blocked.isEnabled && !blocked.selection.split && blocked.title == "Drop2Read (файл больше 18 МБ)",
                    "Один слишком большой файл должен блокировать отправку и показывать причину")
     }
 
@@ -2328,7 +2327,7 @@ struct KindleTests {
         let target = NSApplication.shared
         let send = #selector(NSApplication.hide(_:))
         let menu = command.makeMenu(target: target, send: send, selectionTag: 17)
-        try expect(menu.numberOfItems == 1 && menu.items.first?.title == "Отправить на Kindle" &&
+        try expect(menu.numberOfItems == 1 && menu.items.first?.title == "Drop2Read" &&
                    menu.items.first?.action == send && menu.items.first?.isEnabled == true &&
                    menu.items.first?.tag == 17,
                    "Меню должно содержать только команду отправки с сохранённым тегом")
@@ -2353,7 +2352,7 @@ struct KindleTests {
                                "Без выделения скрыть команду и забыть тег предыдущей книги")
                 }
                 let mixed = commands.menu(for: kind, urls: [file, unsupported], target: target, send: send)
-                let title = localized("Отправить на Kindle (неверный формат файлов)", "Send to Kindle (invalid file format)")
+                let title = localized("Drop2Read (неверный формат файлов)", "Drop2Read (invalid file format)")
                 try expect(mixed?.numberOfItems == 1 && mixed?.items.first?.isEnabled == false &&
                            mixed?.items.first?.title == title && mixed?.items.first?.toolTip == nil,
                            "При неверном формате оставить только отключённую команду без подсказки")
@@ -2385,7 +2384,7 @@ struct KindleTests {
         let oversized = try makeFile(directory, name: "large.pdf", bytes: 18_000_001)
         for language in AppLanguage.allCases {
             AppLanguage.current = language
-            let title = localized("Отправить на Kindle (неверный формат файлов)", "Send to Kindle (invalid file format)")
+            let title = localized("Drop2Read (неверный формат файлов)", "Drop2Read (invalid file format)")
             for selection in invalid.map({ [$0] }) + [[good] + invalid, invalid + [good], [good, next, invalid[0]], [oversized, invalid[0]]] {
                 let bad = selection.filter { invalid.contains($0) }
                 let plan = KindleSelection.plan(for: selection)
@@ -2480,8 +2479,8 @@ struct KindleTests {
         var commands = FinderMenuSelections()
         for language in AppLanguage.allCases {
             AppLanguage.current = language
-            let unavailable = localized("Отправить на Kindle", "Send to Kindle")
-            let oversized = localized("Отправить на Kindle (файл больше 18 МБ)", "Send to Kindle (file larger than 18 MB)")
+            let unavailable = "Drop2Read"
+            let oversized = localized("Drop2Read (файл больше 18 МБ)", "Drop2Read (file larger than 18 MB)")
             for invalid in [directory, empty, missing, link, remote, large, directory.appendingPathComponent("gone")] {
                 for urls in [[invalid], [book, invalid]] {
                     let plan = KindleSelection.plan(for: urls)
