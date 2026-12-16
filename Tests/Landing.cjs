@@ -58,7 +58,15 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert.equal(page.match(/book\.epub/g)?.length, 2);
   assert(!page.includes('Книга.epub'));
   assert.equal(page.split('>Drop2Read</a>').length, 3);
-  assert(page.includes('<title>Drop2Read'));
+  const url = 'https://escapism-commits.github.io/Drop2Read/' + (language === 'ru' ? '' : 'en.html');
+  const titles = [...html.matchAll(/<title>([^<]+)<\/title>/g)];
+  const descriptions = [...html.matchAll(/<meta name="description" content="([^"]+)">/g)];
+  assert.equal(titles.length, 1);
+  assert.equal(descriptions.length, 1);
+  assert.match(titles[0][1], /^Drop2Read .*Kindle.*Mac/);
+  assert.match(descriptions[0][1], /Finder/);
+  assert(html.includes('<link rel="canonical" href="' + url + '">'));
+  assert(html.includes('<link rel="alternate" hreflang="' + language + '" href="' + url + '">'));
   const command = language === 'ru' ? 'Отправить в Kindle' : 'Send to Kindle';
   assert(page.match(/role="img" aria-label="([^"]+)"/)[1].includes(command));
   assert(page.includes('<div class="selected">' + command + '</div>'));
