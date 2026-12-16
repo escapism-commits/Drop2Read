@@ -12,14 +12,14 @@ trap 'rm -rf -- "$scratch"' EXIT
 module_cache="${KINDLE_MODULE_CACHE:-$scratch/swift-cache}"
 
 if [[ "${1:-}" == "--build" ]]; then
-    app="$scratch/Отправить в Kindle.app"
+    app="$scratch/Drop2Read.app"
     KINDLE_SIGN_IDENTITY=- KINDLE_MODULE_CACHE="$module_cache" zsh ./build.sh "$app"
     finder="$app/Contents/PlugIns/KindleFinder.appex"
     plutil -lint "$app/Contents/Info.plist" "$finder/Contents/Info.plist"
-    xcrun lipo "$app/Contents/MacOS/SendToKindle" -verify_arch arm64 x86_64
+    xcrun lipo "$app/Contents/MacOS/Drop2Read" -verify_arch arm64 x86_64
     xcrun lipo "$finder/Contents/MacOS/KindleFinder" -verify_arch arm64 x86_64
     [[ -s "$app/Contents/Resources/Send.scpt" ]]
-    if LC_ALL=C grep -aFq 'SendHistory' "$app/Contents/MacOS/SendToKindle"; then
+    if LC_ALL=C grep -aFq 'SendHistory' "$app/Contents/MacOS/Drop2Read"; then
         print -u2 "FAIL В приложение попал ключ или код архива отправок"
         exit 1
     fi
@@ -32,16 +32,14 @@ if [[ "${1:-}" == "--build" ]]; then
     done
     print "PASS Все размеры иконки приложения"
     cmp LICENSE "$app/Contents/Resources/LICENSE.txt"
-    cmp Assets/KindleExtension.png "$app/Contents/Resources/KindleExtension.png"
     cmp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
     codesign --verify --deep --strict --all-architectures "$app"
-    print "PASS Сборка приложения и расширения Finder"
+    print "PASS Сборка приложения и модуля Finder"
 else
     xcrun swiftc -module-cache-path "$module_cache" \
         Sources/Selection.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/FinderRequest.swift Sources/FinderAction.swift Sources/MailDelivery.swift Sources/SendHistory.swift Sources/MailAutomation.swift \
         Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift \
         Tests/KindleTests.swift -o "$scratch/kindle-tests"
-    cp Assets/KindleExtension.png "$scratch/"
     "$scratch/kindle-tests"
     # Run the production matcher without loading the handlers that talk to Mail.
     {

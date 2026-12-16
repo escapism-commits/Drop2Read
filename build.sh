@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd -- "${0:A:h}"
-destination="${1:-$PWD/Отправить в Kindle.app}"
+destination="${1:-$PWD/Drop2Read.app}"
 signing_identity="${KINDLE_SIGN_IDENTITY:--}"
 if [[ -e "$destination" ]]; then
     print -u2 "Уже существует: $destination"
@@ -14,7 +14,7 @@ trap 'rm -rf -- "$build_dir"' EXIT
 module_cache="${KINDLE_MODULE_CACHE:-$build_dir}"
 KINDLE_MODULE_CACHE="$module_cache" zsh ./test.sh
 
-app="$build_dir/Отправить в Kindle.app"
+app="$build_dir/Drop2Read.app"
 extension="$app/Contents/PlugIns/KindleFinder.appex"
 mkdir -p "$app/Contents/"{MacOS,Resources} "$extension/Contents/MacOS"
 
@@ -23,13 +23,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>local.sendtokindle</string>
-  <key>CFBundleExecutable</key><string>SendToKindle</string>
+  <key>CFBundleExecutable</key><string>Drop2Read</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
-  <key>CFBundleName</key><string>Отправить в Kindle</string>
-  <key>CFBundleDisplayName</key><string>Отправить в Kindle</string>
+  <key>CFBundleName</key><string>Drop2Read</string>
+  <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.10.0</string>
-  <key>CFBundleVersion</key><string>110</string>
+  <key>CFBundleShortVersionString</key><string>1.12.0</string>
+  <key>CFBundleVersion</key><string>112</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key>
@@ -37,11 +37,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>local.sendtokindle.settings</string>
-    <key>CFBundleURLSchemes</key><array><string>send-to-kindle</string></array>
+    <key>CFBundleURLSchemes</key><array><string>drop2read</string><string>send-to-kindle</string></array>
   </dict></array>
   <key>CFBundleDocumentTypes</key>
   <array><dict>
-    <key>CFBundleTypeName</key><string>Запрос отправки в Kindle</string>
+    <key>CFBundleTypeName</key><string>Запрос Drop2Read</string>
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>LSHandlerRank</key><string>Owner</string>
     <key>LSItemContentTypes</key><array><string>local.sendtokindle.request</string></array>
@@ -63,11 +63,11 @@ cat > "$extension/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>local.sendtokindle.finder</string>
   <key>CFBundleExecutable</key><string>KindleFinder</string>
-  <key>CFBundleName</key><string>Отправить в Kindle</string>
-  <key>CFBundleDisplayName</key><string>Отправить в Kindle</string>
+  <key>CFBundleName</key><string>Drop2Read</string>
+  <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
-  <key>CFBundleShortVersionString</key><string>1.13</string>
-  <key>CFBundleVersion</key><string>15</string>
+  <key>CFBundleShortVersionString</key><string>1.14</string>
+  <key>CFBundleVersion</key><string>16</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.FinderSync</string>
@@ -100,7 +100,7 @@ compile() {
     local architecture="$1"
     local -a flags
     flags=(-target "$architecture-apple-macosx15.0" -module-cache-path "$module_cache/cache-$architecture" -O -whole-module-optimization)
-    xcrun swiftc "${flags[@]}" Sources/main.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/SendToKindle-$architecture"
+    xcrun swiftc "${flags[@]}" Sources/main.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
     xcrun swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
       Sources/FinderAction.swift Sources/KindleGlyph.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/KindleFinder-$architecture"
 }
@@ -114,7 +114,7 @@ wait "$arm_build" || build_ok=false
 wait "$intel_build" || build_ok=false
 "$build_ok" || exit 1
 
-xcrun lipo -create "$build_dir/"SendToKindle-{arm64,x86_64} -output "$app/Contents/MacOS/SendToKindle"
+xcrun lipo -create "$build_dir/"Drop2Read-{arm64,x86_64} -output "$app/Contents/MacOS/Drop2Read"
 xcrun lipo -create "$build_dir/"KindleFinder-{arm64,x86_64} -output "$extension/Contents/MacOS/KindleFinder"
 osacompile -o "$app/Contents/Resources/Send.scpt" Sources/Send.applescript
 
@@ -131,7 +131,6 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
-cp Assets/KindleExtension.png "$app/Contents/Resources/"
 cp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
 
 signing_flags=(--force --sign "$signing_identity")
