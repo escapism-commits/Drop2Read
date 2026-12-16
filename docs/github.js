@@ -3,7 +3,7 @@ async function updateStars() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await fetch('https://api.github.com/repos/escapism-commits/send-to-kindle-mac', {
+    const response = await fetch('https://api.github.com/repos/escapism-commits/Drop2Read', {
       signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer'
     });
     if (!response.ok) return;
