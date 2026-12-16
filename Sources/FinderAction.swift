@@ -35,7 +35,7 @@ final class KindleFinderAction: FIFinderSync {
     @objc private func sendSelection(_ item: NSMenuItem) {
         guard item.isEnabled else { return }
         guard let selection = commands.selection(for: item.tag) else {
-            NSLog("Kindle Finder ignored an expired menu command.")
+            NSLog("Drop2Read Finder ignored an expired menu command.")
             reportFailure(SendNotice(.filesChanged))
             return
         }
@@ -45,7 +45,7 @@ final class KindleFinderAction: FIFinderSync {
             options.activates = false
             NSWorkspace.shared.open([request], withApplicationAt: applicationURL, configuration: options) { _, error in
                 if let error {
-                    NSLog("Kindle Finder action could not open its request (code %ld)", (error as NSError).code)
+                    NSLog("Drop2Read Finder action could not open its request (code %ld)", (error as NSError).code)
                     // If the host has already claimed the request, it may have sent mail.
                     do {
                         try FileManager.default.removeItem(at: request)
@@ -60,7 +60,7 @@ final class KindleFinderAction: FIFinderSync {
         } catch FinderRequest.WriteError.selectionTooLarge {
             reportFailure(SendNotice(.selectionTooLarge))
         } catch {
-            NSLog("Kindle Finder action could not prepare its request (code %ld)", (error as NSError).code)
+            NSLog("Drop2Read Finder action could not prepare its request (code %ld)", (error as NSError).code)
             reportFailure(SendNotice(.failed))
         }
     }

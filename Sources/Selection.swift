@@ -94,8 +94,8 @@ struct SendNotice {
             title = localized("Не удалось отправить книги", "Couldn’t send books")
             if reason == .permission {
                 details = localized(
-                    "Разреши «Отправить в Kindle» управлять Почтой в «Системные настройки → Конфиденциальность и безопасность → Автоматизация».",
-                    "Allow Send to Kindle to control Mail in System Settings → Privacy & Security → Automation.")
+                    "Разреши «Drop2Read» управлять Почтой в «Системные настройки → Конфиденциальность и безопасность → Автоматизация».",
+                    "Allow Drop2Read to control Mail in System Settings → Privacy & Security → Automation.")
             } else {
                 details = localized("Попробуй отправить ещё раз.", "Try sending again.")
             }

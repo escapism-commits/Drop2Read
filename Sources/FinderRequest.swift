@@ -1,7 +1,8 @@
 import AppKit
 
 enum FinderRequest {
-    static let settingsURL = URL(string: "send-to-kindle://settings")!
+    static let settingsURL = URL(string: "drop2read://settings")!
+    static let legacySettingsURL = URL(string: "send-to-kindle://settings")!
 
     struct Selection {
         let urls: [URL]

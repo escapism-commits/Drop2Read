@@ -448,9 +448,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         }
 
         let command = AppLanguage.current.finderCommand
-        heading(localized("О расширении", "About the extension"), section: true)
+        heading(localized("О приложении", "About the app"), section: true)
         paragraph(localized(
-            "Расширение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «\(command)» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
+            "Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «\(command)» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
             "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “\(command)” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail."),
             emphasis: [command])
 
@@ -475,10 +475,10 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             "If the sender’s email address differs from your Amazon account email, go to Manage Your Content and Devices → Preferences → Personal Document Settings on Amazon. In the approved email list, click Add a new e-mail address, enter the sender’s address, then click Add Address."),
             hintIndent: stepIndent, emphasis: ["Add a new e-mail address", "Add Address"])
 
-        heading(localized("Включение расширения", "Extension setup"))
+        heading(localized("Настройка Finder", "Finder setup"))
         paragraph(localized(
-            "Чтобы команда «\(command)» появилась в контекстном меню Finder, открой «Системные настройки» → «Основные» → «Объекты входа и расширения». Нажми ⓘ рядом с «Источники файлов» и включи «Отправить в Kindle».",
-            "To add “\(command)” to the Finder shortcut menu, go to System Settings → General → Login Items & Extensions. Click ⓘ next to File Providers and enable Send to Kindle."),
+            "Чтобы команда «\(command)» появилась в контекстном меню Finder, открой «Системные настройки» → «Основные» → «Объекты входа и расширения». Нажми ⓘ рядом с «Источники файлов» и включи «Drop2Read».",
+            "To add “\(command)” to the Finder shortcut menu, go to System Settings → General → Login Items & Extensions. Click ⓘ next to File Providers and enable Drop2Read."),
             step: 3, emphasis: [command])
 
         heading(localized("Отправка", "Sending"), section: true)
@@ -494,7 +494,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         heading(localized("Ограничения", "Limits"))
         let formats = KindleSelection.supportedFormats.joined(separator: ", ")
         paragraph(localized("Выбирай файлы поддерживаемых форматов (\(formats)), иначе отправка будет недоступна.",
-                            "Select only files in supported formats (\(formats)), or the Send to Kindle command will be unavailable."))
+                            "Select only files in supported formats (\(formats)), or the Drop2Read command will be unavailable."))
         let files = localized("\(count) файлов", "\(count) files")
         let total = localized("\(size) МБ", "\(size) MB")
         paragraph(localized(
@@ -583,7 +583,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let window = existing ?? SettingsWindow(contentRect: bounds, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
 
-        window.title = localized("Отправка на Kindle", "Send to Kindle")
+        window.title = "Drop2Read"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .canvas
@@ -607,7 +607,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let guideY = headerY + 18 + inset
         _ = addLabel(window.title, at: NSRect(x: headerTextX, y: headerY + 40 - inset, width: 435, height: 37),
                  font: .systemFont(ofSize: 29, weight: .bold), in: content)
-        let guide = addButton(localized("Как пользоваться расширением?", "How do I use the extension?"), #selector(showGuide(_:)),
+        let guide = addButton(localized("Как пользоваться приложением?", "How do I use the app?"), #selector(showGuide(_:)),
                               frame: NSRect(x: 28, y: guideY, width: 232, height: 22), in: content)
         guide.isBordered = false
         guide.alignment = .left
@@ -988,18 +988,26 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         scroll.drawsBackground = false
         let columnWidth = min(386, scroll.contentSize.width - 4)
         let exampleWidth = columnWidth - Self.stepIndent
-        let extensionSnapshot = Bundle.main.url(forResource: "KindleExtension", withExtension: "png")
-            .flatMap { NSImage(contentsOf: $0) }.map { image in
-                let width = exampleWidth - 2 * GuideSnapshot.paddingX
-                image.size = NSSize(width: width, height: width * image.size.height / image.size.width)
-                let snapshot = GuideSnapshot(frame: NSRect(x: 0, y: 0, width: exampleWidth,
-                                                          height: ceil(image.size.height) + 2 * GuideSnapshot.paddingY))
-                snapshot.imageScaling = .scaleNone
-                snapshot.image = image
-                snapshot.setAccessibilityLabel(localized("Включённое расширение «Отправить в Kindle»", "Send to Kindle extension switched on"))
-                return snapshot
-            }
-        let guide = Self.guideText(extensionHeight: extensionSnapshot?.frame.height ?? 0)
+        let rowWidth = exampleWidth - 2 * GuideSnapshot.paddingX
+        let appIcon = KindleTheme.current.icon
+        let rowImage = NSImage(size: NSSize(width: rowWidth, height: 36), flipped: false) { bounds in
+            NSColor.controlBackgroundColor.setFill()
+            bounds.fill()
+            appIcon.draw(in: NSRect(x: 6, y: 4, width: 28, height: 28))
+            ("Drop2Read" as NSString).draw(at: NSPoint(x: 40, y: 10), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
+            NSColor.systemBlue.setFill()
+            NSBezierPath(roundedRect: NSRect(x: rowWidth - 41, y: 8, width: 34, height: 20), xRadius: 10, yRadius: 10).fill()
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: NSRect(x: rowWidth - 25, y: 10, width: 16, height: 16)).fill()
+            return true
+        }
+        let extensionSnapshot = GuideSnapshot(frame: NSRect(x: 0, y: 0, width: exampleWidth,
+                                                             height: 36 + 2 * GuideSnapshot.paddingY))
+        extensionSnapshot.imageScaling = .scaleNone
+        extensionSnapshot.image = rowImage
+        extensionSnapshot.setAccessibilityLabel(localized("Приложение Drop2Read включено в Finder", "Drop2Read is enabled in Finder"))
+        let guide = Self.guideText(extensionHeight: extensionSnapshot.frame.height)
         guard let instructions = makeTextView(guide.text, width: columnWidth),
               let layout = instructions.layoutManager, let container = instructions.textContainer else { return }
         let document = GuideDocument()
@@ -1039,7 +1047,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             let glyphs = layout.glyphRange(forCharacterRange: hint, actualCharacterRange: nil)
             previousBottoms[NSMaxRange(hint) + 1] = layout.boundingRect(forGlyphRange: glyphs, in: container).maxY + 10
         }
-        if let extensionSnapshot, let character = guide.examples.last {
+        if let character = guide.examples.last {
             previousBottoms[character + 2] = snapshotTop(after: character) + extensionSnapshot.frame.height
         }
         let gapBelow = Self.spaceGuideHeadings(guide.headings, in: instructions, previousBottoms: previousBottoms)
@@ -1064,7 +1072,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         document.addSubview(instructions)
         for (index, character) in guide.examples.enumerated() {
             let snapshot: NSView
-            if index == 2, let extensionSnapshot {
+            if index == 2 {
                 snapshot = extensionSnapshot
             } else {
                 snapshot = guideFieldSnapshot(sender: index == 1, width: exampleWidth)
@@ -1382,8 +1390,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         if address.isEmpty || accounts.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) {
             showSenderFeedback("", neutral: true)
         } else {
-            showSenderFeedback(localized("Адрес недоступен в Почте. Выбери другой в настройках расширения.",
-                                         "Address unavailable in Mail. Choose another in the extension settings."))
+            showSenderFeedback(localized("Адрес недоступен в Почте. Выбери другой в настройках приложения.",
+                                         "Address unavailable in Mail. Choose another in the app settings."))
         }
     }
 
@@ -1539,7 +1547,7 @@ func installMainMenu(in app: NSApplication) {
     let main = NSMenu()
     let appItem = NSMenuItem()
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: localized("Завершить «Отправить в Kindle»", "Quit Send to Kindle"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenu.addItem(withTitle: localized("Завершить «Drop2Read»", "Quit Drop2Read"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     main.addItem(appItem)
 

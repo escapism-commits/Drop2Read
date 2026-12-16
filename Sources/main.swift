@@ -43,7 +43,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter(\.isFileURL).map(\.path)
         if !files.isEmpty { openFiles(files) }
-        if urls.contains(FinderRequest.settingsURL) {
+        if urls.contains(FinderRequest.settingsURL) || urls.contains(FinderRequest.legacySettingsURL) {
             showSettings()
         }
     }
