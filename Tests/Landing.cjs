@@ -138,7 +138,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(footer.includes('href="https://boosty.to/its_too_much/donate"'));
   const disclaimer = language === 'ru'
     ? 'Сделано в свободное от чтения время.<br>Независимый проект, не связанный с Amazon.'
-    : 'Made in my time off from reading.<br>An independent project, unaffiliated with Amazon.';
+    : 'Made between chapters.<br>An independent project, not affiliated with Amazon.';
   assert(footer.includes('<div class="fine">' + disclaimer + '</div>'));
   assert(!page.includes('<aside class="github"'));
   assert.equal(footer.split('GitHub ↗').length, 2);
