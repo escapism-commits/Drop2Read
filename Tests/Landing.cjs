@@ -136,7 +136,10 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(!page.includes('href="https://github.com/escapism-commits"'));
   assert(!page.includes('@escapism-commits'));
   assert(footer.includes('href="https://boosty.to/its_too_much/donate"'));
-  assert(footer.includes(language === 'ru' ? 'Независимый проект от любителя книг.' : 'An independent project by a book lover.'));
+  const disclaimer = language === 'ru'
+    ? 'Сделано в свободное от чтения время.<br>Независимый проект, не связанный с Amazon.'
+    : 'Made in my time off from reading.<br>An independent project, unaffiliated with Amazon.';
+  assert(footer.includes('<div class="fine">' + disclaimer + '</div>'));
   assert(!page.includes('<aside class="github"'));
   assert.equal(footer.split('GitHub ↗').length, 2);
 }
