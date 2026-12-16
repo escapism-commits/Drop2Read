@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const read = file => fs.readFileSync('docs/' + file, 'utf8');
 const script = read('github.js');
 const css = read('style.css');
+assert(css.includes('.hero{padding-block:32px 16px}'));
 assert.match(css, /\.wrap\{width:min\(1120px,88%\);margin:auto\}/);
 assert.match(css, /\.faq \.wrap\{[^}]*grid-template-columns:repeat\(3,1fr\)/);
 assert.match(css, /\.faq \.wrap>div\{grid-column:2\/-1\}/);
@@ -86,6 +87,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
     assert(position >= 0, label);
   }
   const faq = page.split('id="faq"')[1].split('</section>')[0];
+  assert.doesNotMatch(faq, /<details\b[^>]*\sopen(?=[\s=>])/i, language + ' FAQ must start collapsed');
   const launch = faq.split('<details id="launch"')[1]?.split('</details>')[0];
   assert(launch?.includes('https://support.apple.com/'));
   assert(faq.includes('href="' + amazon + '" target="_blank" rel="noopener"'));
