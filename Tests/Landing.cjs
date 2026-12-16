@@ -20,6 +20,8 @@ assert(css.includes('translateY(calc(-1 * var(--landscape-lift) - 12px))'));
 assert(/@media\(prefers-reduced-motion:no-preference\)[^]*animation-timeline:--hero/.test(css));
 assert(css.includes('animation-name:hills-drift'));
 assert(css.includes('animation-range:exit-crossing 0% exit-crossing 60%'));
+assert.match(css, /@media\(min-width:1024px\)\s*\{\s*\.top::before,\.top::after\{animation-range:exit-crossing 0% exit-crossing 50%/);
+assert(css.includes('.langs a:not([aria-current]):hover'));
 const highlight = css.match(/\.menu \.selected\s*\{([^}]*)\}/)[1];
 assert.match(highlight, /background:#d8e5c9;color:#304f34/, 'Finder illustration uses a light highlight with dark text');
 assert(css.includes('grid-template-rows:subgrid'));
