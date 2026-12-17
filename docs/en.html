@@ -10,18 +10,26 @@
 <link rel="icon" href="icon.png">
 <link rel="alternate" hreflang="ru" href="https://escapism-commits.github.io/Drop2Read/">
 <link rel="alternate" hreflang="en" href="https://escapism-commits.github.io/Drop2Read/en.html">
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 </head>
 <body id="top">
 <main>
 <div class="top">
+<div class="landscape" aria-hidden="true">
+  <div class="distance"></div>
+  <div class="ridge"></div>
+  <div class="treeline"></div>
+  <div class="woods"></div>
+  <div class="pines"></div>
+  <div class="forest"></div>
+</div>
 <header><div class="wrap"><a class="brand" href="#top"><img src="icon.png" alt="" width="47" style="height:auto">Drop2Read</a>
-<nav aria-label="Navigation"><a href="#start">Get started</a><a href="#faq">FAQ</a><a href="https://github.com/escapism-commits/Drop2Read" target="_blank" rel="noopener">GitHub ↗</a><a class="support" href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener"><span>Support on </span>Boosty ↗</a><div class="langs" role="group" aria-label="Language"><a lang="ru" hreflang="ru" href="./" >RU</a><a lang="en" hreflang="en" href="en.html" aria-current="page">EN</a></div></nav></div></header>
+<nav aria-label="Navigation"><a href="#start">Get started</a><a href="#faq">FAQ</a><a href="https://github.com/escapism-commits/Drop2Read" target="_blank" rel="noopener">GitHub ↗</a><a class="support" href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">Say thanks&nbsp;↗</a><div class="langs" role="group" aria-label="Language"><a lang="ru" hreflang="ru" href="./" >RU</a><a lang="en" hreflang="en" href="en.html" aria-current="page">EN</a></div></nav></div></header>
 
 <div class="wrap hero">
 <div class="copy">
 <h1>Books on Kindle<br><em>in two clicks</em></h1>
-<p>An alternative to Send&nbsp;to&nbsp;Kindle for&nbsp;macOS.<br>Works in Russia.</p>
+<p>A fast alternative to Send&nbsp;to&nbsp;Kindle for&nbsp;macOS.<br>0.1&nbsp;seconds<sup><a href="#timing" aria-label="How we measured the time">*</a></sup> to a cozy evening.</p>
 <div class="download-block"><a class="cta" href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg" target="_blank" rel="noopener"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download for Mac</a>
 <small>macOS 15+</small></div>
 </div>
@@ -35,23 +43,33 @@
 <section class="wrap steps" id="start">
 <div class="steps-heading"><h2>Get started</h2><a href="https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.md" target="_blank" rel="noopener">Full guide (in Russian) ↗</a></div>
 <ol>
-<li><h3>Install the app</h3><p>Open the DMG, drag the app to Applications and launch it. Select ENG to switch to English.</p></li>
-<li><h3>Enable the Finder extension</h3><p>Click Open Settings, then&nbsp;ⓘ next to File Providers. Enable Drop2Read.</p></li>
-<li><h3>Set up your addresses</h3><p>Enter your Kindle email address and choose a sender from Apple Mail. Check that the sender is on the approved sender list in your Amazon account.</p></li>
+<li><h3>Install the app</h3><p>Open the downloaded DMG and drag Drop2Read to Applications.</p></li>
+<li><h3>Set up the app</h3><p>Launch Drop2Read and follow the step-by-step instructions on the screen.</p></li>
+<li><h3>Send your first book</h3><p>In Finder, select one or more books, right-click and choose “Send to Kindle”.</p></li>
 </ol>
 </section>
-<section class="faq" id="faq"><div class="wrap"><h2>FAQ</h2><div>
-<details><summary>How does Drop2Read work?</summary><p>It sends books through Apple Mail on your Mac and works from Russia. You select a file in Finder, and the app attaches it to an email and sends it to your Kindle email address.</p><p>I built this because I couldn’t install Amazon’s official app on my Mac or phone in Russia. I wanted to send books straight from Finder. Now I can.</p></details>
-<details><summary>Which Macs support Drop2Read?</summary><p>Drop2Read works on both Apple Silicon and Intel Macs running macOS&nbsp;15 or later.</p></details>
-<details id="launch"><summary>What if my Mac blocks the app?</summary><p>This build is locally signed and has not been notarized by Apple. Check that you downloaded it from the <a href="https://github.com/escapism-commits/Drop2Read/releases/tag/v1.10.0" target="_blank" rel="noopener">GitHub release</a>, then follow <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener">Apple’s instructions</a>. The first time you send a book, allow the app to control Mail.</p></details>
-<details><summary>Where do I find my Kindle email address?</summary><p>On your Kindle, open Settings → Your Account → Send to Kindle Email. Look for an address ending in @kindle.com. You can save several addresses in the app and switch between them.</p></details>
-<details id="approve-sender"><summary>How do I approve a sender’s email address on Amazon?</summary><p>Open <a href="https://www.amazon.com/hz/mycd/preferences/myx#/home/settings" target="_blank" rel="noopener">Amazon preferences</a> in the account linked to your Kindle. Under Personal Document Settings, find Approved Personal Document Email List.</p><p>If the sender isn’t listed, click Add a new e-mail address. Enter the Apple Mail address you selected as the sender in Drop2Read, then click Add Address.</p></details>
-<details id="amazon-help"><summary>What if the Amazon settings link doesn’t work?</summary><p>Sign in to the Amazon store linked to your Kindle. Follow this path in your account.</p><p lang="en">Manage Your Content and Devices → Preferences → Personal Document Settings → Approved Personal Document Email List</p><p>If the section is missing, check whether your Kindle is listed under Devices in this account. If it is, contact Amazon support.</p><p><a href="https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H" target="_blank" rel="noopener">Amazon’s guide to approving a sender ↗</a></p></details>
-<details><summary>How do I send my first book?</summary><p>Right-click the book in Finder and choose Send to Kindle. Click <a href="https://www.amazon.com/hz/mycd/preferences/myx#/home/settings" target="_blank" rel="noopener">Open Amazon preferences</a> in Drop2Read. Check that the sender is approved in the Amazon account linked to your Kindle, then click “Sender approved, send”.</p><p>Drop2Read remembers your confirmation for this pair of addresses on this Mac. If macOS asks, allow Drop2Read to access the folder containing your books and control Apple Mail.</p></details>
-<details><summary>Which files can I send?</summary><p>EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF and BMP. Each email can carry up to 25&nbsp;files totaling 18&nbsp;MB. The app splits larger selections across multiple emails. Each file must be 18&nbsp;MB or smaller.</p></details>
-<details><summary>Who receives my books?</summary><p>Your files pass through your email provider and Amazon’s Kindle service. The app stores settings on your Mac and checks delivery reports in Mail. It collects no analytics.</p></details>
-<details><summary>Is the app free?</summary><p>Yes. The source code is available under <a href="https://github.com/escapism-commits/Drop2Read/blob/main/LICENSE" target="_blank" rel="noopener">GPLv3</a>. If you find the app useful, you can <a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">support the developer on Boosty</a>.</p></details>
+<section class="faq" id="faq">
+<svg id="flight" aria-hidden="true" focusable="false" height="160">
+<g transform="translate(0 80)">
+<path id="route"/>
+<g id="plane"><g transform="translate(-123 36) scale(1 -1)">
+<path d="M158 64L88 40L109 31Z" fill="#b6c7a0"/>
+<path d="M158 64L109 31L110 12Z" fill="#425c36" opacity=".52"/>
+<path d="M110 12L116 27L127 21Z" fill="#425c36" opacity=".72"/>
+<path d="M158 64L116 27L139 9Z" fill="#6e8a57"/>
+</g></g></g></svg>
+<div class="wrap"><h2>FAQ</h2><div>
+<details><summary>Why use Drop2Read if I already have Send&nbsp;to&nbsp;Kindle?</summary><p>Both apps let you send books to your Kindle directly from Finder. The difference is how many steps it takes and how much time you spend on them.</p><p>Every time you use Send&nbsp;to&nbsp;Kindle, a window opens. You have to wait for your settings to sync and then confirm that you want to send the files.</p><p>With Drop2Read, you can go through the guided setup once and forget the app is even there. Right-click a book, choose “Send&nbsp;to&nbsp;Kindle” and that’s it. Your files are sent in the background.</p><p>Send&nbsp;to&nbsp;Kindle for Mac also limits you to 25&nbsp;files at a time. Drop2Read doesn’t limit how many files you can select at once.</p><p>And Drop2Read is prettier, too&nbsp;:)</p></details>
+<details><summary>Is the app free?</summary><p>Yes. Drop2Read is open source and licensed under <a href="https://github.com/escapism-commits/Drop2Read/blob/main/LICENSE" target="_blank" rel="noopener">GPLv3&nbsp;↗</a>. You can also thank the developer <a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">on Boosty&nbsp;↗</a>.</p></details>
+<details><summary>How does Drop2Read work?</summary><p>When you select a book in Finder and click “Send to Kindle”, Drop2Read automatically creates an email in Mail on your Mac, attaches the file and sends the email to your Kindle email address. It all happens in the background. You don’t need to open Mail or write the email yourself.</p></details>
+<details><summary>Which computers does Drop2Read work on?</summary><p>Drop2Read runs on Macs with Apple Silicon or Intel processors. You’ll need macOS&nbsp;15 or later.</p><p>The Windows version is still in development and isn’t available yet.</p></details>
+<details id="launch"><summary>What if my Mac blocks the app?</summary><p>If you downloaded Drop2Read <a href="https://github.com/escapism-commits/Drop2Read/releases/latest" target="_blank" rel="noopener">from GitHub&nbsp;↗</a> and trust the file, open System Settings → Privacy &amp; Security. Under Security, find Drop2Read, click Open Anyway and confirm.</p></details>
+<details><summary>Which files can I send?</summary><p>EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF and BMP.</p><p>Each email can include up to 25&nbsp;files totaling up to 18&nbsp;MB. Drop2Read splits larger batches across several emails. Each file must be 18&nbsp;MB or smaller.</p></details>
+<details><summary>What data does the app collect about me?</summary><p>Drop2Read doesn’t send the developer any information about you or your books. Your settings and email addresses are stored on your Mac.</p><p>Books are sent to your Kindle only by email. They pass through your email provider’s servers and Amazon’s servers.</p></details>
+<details><summary>Having trouble with setup?</summary><p>Open the <a href="https://t.me/its_too_much" target="_blank" rel="noopener">Telegram channel&nbsp;↗</a>, tap the message icon and tell the developer which step you’re stuck on.</p></details>
 </div></div></section></main>
-<footer class="wrap"><a class="brand" href="#top"><img src="icon.png" alt="" width="47" style="height:auto">Drop2Read</a><div class="links"><a href="https://github.com/escapism-commits/Drop2Read/releases/tag/v1.12.1" target="_blank" rel="noopener">Version 1.12.1</a><a href="https://github.com/escapism-commits/Drop2Read" target="_blank" rel="noopener">GitHub ↗</a><a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">Support on Boosty ↗</a></div>
-<div class="fine">Made between chapters.<br>An independent project, not affiliated with Amazon.</div></footer>
+<footer class="wrap"><a class="brand" href="#top"><img src="icon.png" alt="" width="47" style="height:auto">Drop2Read</a><div class="links"><a href="https://github.com/escapism-commits/Drop2Read/releases/tag/v1.12.1" target="_blank" rel="noopener">Version 1.12.1</a><a href="https://github.com/escapism-commits/Drop2Read" target="_blank" rel="noopener">GitHub ↗</a><a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">Say thanks&nbsp;↗</a></div>
+<div class="fine">Made between chapters.<br>An independent project, not affiliated with Amazon.</div>
+<small id="timing">*From the first click in Finder until the files are ready to send — 0.1&nbsp;seconds in Drop2Read compared with 4.7&nbsp;seconds in Send&nbsp;to&nbsp;Kindle.</small></footer>
+<script src="flight.js" defer></script>
 </body></html>

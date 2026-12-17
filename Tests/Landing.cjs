@@ -9,18 +9,158 @@ assert(css.includes('.hero{padding-block:32px 16px}'));
 assert.match(css, /\.wrap\{width:min\(1120px,88%\);margin:auto\}/);
 assert.match(css, /\.faq \.wrap\{[^}]*grid-template-columns:repeat\(3,1fr\)/);
 assert.match(css, /\.faq \.wrap>div\{grid-column:2\/-1\}/);
-for (const layer of ['distance', 'forest']) {
-  assert(css.includes('hills.svg?v=3#' + layer));
-  assert(read('hills.svg').includes('id="' + layer + '"'));
+const layers = { distance: 54, ridge: 39, treeline: 25.5, woods: 12, pines: -3, forest: -12 };
+for (const [layer, drift] of Object.entries(layers)) {
+  assert(css.includes('hills.svg?v=4#' + layer + ');--drift:' + drift + 'px'));
+  assert(read('hills.svg').includes('#' + layer + ':target ~ .' + layer));
+  assert(read('hills.svg').includes('class="layer ' + layer + '"'));
 }
+for (const page of ['index.html', 'en.html']) {
+  const html = read(page);
+  assert(html.includes('<img src="hills.svg?v=3" alt="">'));
+  assert(html.includes(Object.keys(layers).map(n => '<div class="' + n + '"></div>').join('\n  ')));
+}
+const hills = read('hills.svg');
+assert(hills.includes('#distance:target ~ .distance .reader-hill { display:none }'));
+const contour = hills.match(/class="hero-hill"[^>]+d="M0 172([^"]+)V380H0Z"/)[1];
+let lastX = 0, slope;
+for (const part of contour.split('C').slice(1)) {
+  const [a,b,c,d,x,y] = part.split(' ').map(Number);
+  assert(lastX < a && a < c && c < x, 'Hills always advance horizontally');
+  if (slope) assert.equal((b-slope.y)*(lastX-slope.c), (a-lastX)*(slope.y-slope.d));
+  slope = {c,d,y};
+  lastX = x;
+}
+assert.equal(lastX, 1600);
 assert(css.includes('--landscape-lift:15px'));
-assert(css.includes('#distance) center bottom var(--landscape-lift)'));
-assert(css.includes('translateY(calc(-1 * var(--landscape-lift)))'));
-assert(css.includes('translateY(calc(-1 * var(--landscape-lift) - 12px))'));
-assert(/@media\(prefers-reduced-motion:no-preference\)[^]*animation-timeline:--hero/.test(css));
-assert(css.includes('animation-name:hills-drift'));
-assert(css.includes('animation-range:exit-crossing 0% exit-crossing 60%'));
-assert.match(css, /@media\(min-width:1024px\)\s*\{\s*\.top::before,\.top::after\{animation-range:exit-crossing 0% exit-crossing 50%/);
+assert(css.includes('center bottom var(--landscape-lift)'));
+assert(css.includes('--origin:calc(-1 * var(--landscape-lift))'));
+assert(css.includes('view-timeline-name:--hero;view-timeline-inset:0'));
+assert.match(css, /@media\(prefers-reduced-motion:no-preference\)[\s\S]*landscape-scroll auto cubic-bezier\([^)]+,1\) both;[\s\S]*animation-timeline:--hero;[\s\S]*exit-crossing 96%/);
+assert(css.includes('landscape-scroll auto cubic-bezier(.35,.39,.68,1) both'), 'Original foreground easing');
+assert.match(css, /\.landscape>:is\(\.distance,\.ridge,\.treeline,\.woods\)\{\s*animation-timing-function:cubic-bezier\(\.24,\.56,\.58,1\)/, 'Only the four distant layers accelerate early');
+assert(css.includes('border-bottom:32px solid transparent'));
+for (const page of ['index.html', 'en.html']) {
+  assert.match(read(page), /<svg id="flight" aria-hidden="true"/);
+  assert.match(read(page), /<script src="flight.js" defer>/);
+}
+const flight = read('flight.js');
+new vm.Script(flight);
+assert.match(flight, /prefers-reduced-motion/);
+assert.match(flight, /requestAnimationFrame/);
+
+// Sample the production scroll handler, including the reverse pass.
+for (const page of ['index.html', 'en.html']) {
+  assert.match(read(page), /<section class="faq" id="faq">\s*<svg id="flight"/);
+  assert.equal(read(page).split('id="flight"').length, 2);
+  assert.match(read(page), /<path id="route"\s*\/>/);
+  assert.doesNotMatch(read(page), /id="reveal"/);
+}
+for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2560]) {
+  const events = {};
+  let nextFrame, y = 740;
+  const motion = { matches: false, addEventListener: (_, fn) => { events.motion = fn; } };
+  const element = () => ({ setAttribute(key, value) { this[key] = value; } });
+  const route = Object.assign(element(), {
+    getTotalLength() { assert.equal(this.d.split('C').length, 16); return width + 240; },
+    getPointAtLength: x => ({ x, y: 0 })
+  });
+  const plane = element();
+  const parts = { '#plane': plane, '#route': route };
+  const svg = { ...element(), style: {}, querySelector: key => parts[key],
+    getBoundingClientRect: () => ({ top: y - 80, height: 160 }) };
+  const margin = Math.max(width * .06, (width - 1120) / 2);
+  const steps = { getBoundingClientRect: () => ({ left: margin, right: width - margin }) };
+  vm.runInNewContext(flight, {
+    innerHeight: 800, document: { documentElement: { clientWidth: width }, querySelector: key => key === "#start ol" ? steps : svg },
+    matchMedia: () => motion, addEventListener(type, fn) { events[type] = fn; },
+    requestAnimationFrame(fn) { nextFrame = fn; return 1; }
+  });
+  assert.equal(svg.width, width);
+  const curves = route.d.split('C').slice(1).map(s => s.trim().split(/\s+/).map(Number));
+  const k = Math.min(.94, width / 580 + .08);
+  const [crest, trough] = curves;
+  const lift = 20*k - crest[5];
+  const waveHeight = lift / k;
+  assert(waveHeight >= 21 && waveHeight <= 42);
+  if (width <= 420) assert(waveHeight <= 23, 'Low phone crest');
+  if (width >= 1024) assert(waveHeight >= 40, 'Low desktop crest');
+  assert.equal(trough[5], 40*k);
+  const riseCurvature = lift / (crest[4] - crest[2])**2;
+  const fallCurvature = (trough[5] - crest[5]) / (trough[0] - crest[4])**2;
+  assert(Math.abs(riseCurvature - fallCurvature) < 1e-8, 'Smooth crest');
+  const apex = curves[7].slice(-2);
+  assert(apex[0] > width / 2 && apex[0] < width * .65 && apex[1] <= -43*k);
+  assert(curves[4][4] - curves[10][4] > 64*k, 'Wider loop');
+  const originalStart = margin + 45 * (.8 * k);
+  const originalSpan = width - 2 * originalStart;
+  const start = Number(route.d.split(' ')[1]);
+  const end = curves.at(-1)[4];
+  const ratio = width >= 1024 ? .85 * .85 : 1;
+  assert(Math.abs(end - start - originalSpan * ratio) < 1e-6, 'Desktop trims 15% twice, mobile keeps the full route');
+  assert(Math.abs(start + end - width) < 1e-6, 'Symmetric trim');
+  const axis = originalStart + originalSpan * .56;
+  assert(Math.abs(apex[0] - axis) < 1e-6, 'Original loop axis');
+  const right = axis + 16 * Math.PI * k;
+  const handle = Math.min((end - right) * .48, 68 * k * Math.sqrt(2 * 56 / (3 * 36)));
+  const exit = [right, 32*k, right+handle, 32*k, right+(end-right)*.62, -24*k, end, -24*k];
+  const actual = [...curves.at(-2).slice(-2), ...curves.at(-1)];
+  assert(exit.every((value,i) => Math.abs(value-actual[i]) < 1e-6), 'Fit the exit arc to the step columns');
+  assert.equal(curves.filter((c,i) => i && c[4] < curves[i-1][4] &&
+    (i === 1 || curves[i-1][4] >= curves[i-2][4])).length, 1);
+  for (let i = 1; i < curves.length; i++) {
+    const [, , ax, ay, x, y] = curves[i-1];
+    const [bx, by] = curves[i];
+    assert(Math.abs((x-ax)*(by-y) - (y-ay)*(bx-x)) < 1e-6, 'Continuous tangent');
+    assert((x-ax)*(bx-x) + (y-ay)*(by-y) > 0);
+  }
+  function scrollTo(top) {
+    y = top;
+    events.scroll();
+    const update = nextFrame;
+    nextFrame = null;
+    update?.();
+    assert.equal(nextFrame, null, 'No autonomous playback');
+    const pos = Number(plane.transform.split('(')[1].split(' ')[0]);
+    const end = Math.max(0, pos - 28 * (.8 * k));
+    const begin = Math.max(0, end - 300 * (.8 * k));
+    const expected = [];
+    for (let mark = 0; mark < end; mark += 9) {
+      if (mark + 3 > begin) expected.push([Math.max(mark, begin), Math.min(mark + 3, end)]);
+    }
+    const painted = [];
+    if (route.visibility === 'visible') {
+      const pattern = route['stroke-dasharray'].split(' ').map(Number);
+      let cursor = -route['stroke-dashoffset'];
+      for (let i = 0; i < pattern.length; i += 2) {
+        painted.push([cursor, cursor + pattern[i]]);
+        cursor += pattern[i] + pattern[i+1];
+      }
+      assert(pattern.at(-1) > route.getTotalLength(), 'No repeated dashes past the active trail');
+    }
+    assert.equal(painted.length, expected.length);
+    painted.forEach((dash, i) => dash.forEach((value, j) =>
+      assert(Math.abs(value - expected[i][j]) < 1e-6, 'Dashes stay on the active branch and keep their phase')));
+    return [plane.transform, painted];
+  }
+  const sample = y => Number(scrollTo(y)[0].split('(')[1].split(' ')[0]);
+  const startPos = sample(768);
+  assert.equal(svg.style.opacity, 0);
+  assert.equal(startPos, 0);
+  const total = route.getTotalLength();
+  for (let delta = 8; delta <= 736; delta += 8) {
+    const distance = sample(768 - delta);
+    assert(Math.abs(distance - total * delta / 736) < 1e-6, 'Uniform arc length per scroll step');
+  }
+  assert.equal(svg.style.opacity, 0);
+  const positions = Array.from({ length: 141 }, (_, i) => 750 - 5*i);
+  const forward = positions.map(scrollTo);
+  assert.equal(new Set(forward.map(([pose]) => pose)).size, positions.length);
+  assert.deepEqual(positions.reverse().map(scrollTo), forward.reverse());
+  motion.matches = true;
+  events.motion();
+  assert.deepEqual(scrollTo(200), scrollTo(600));
+}
 assert(css.includes('.langs a:not([aria-current]):hover'));
 const highlight = css.match(/\.menu \.selected\s*\{([^}]*)\}/)[1];
 assert.match(highlight, /background:#d8e5c9;color:#304f34/, 'Finder illustration uses a light highlight with dark text');
@@ -34,10 +174,13 @@ assert(css.includes('nav,.links{gap:28px;font-size:var(--text-link)'));
 assert(css.includes('li+li{margin-top:24px}'));
 assert(!css.includes('padding-block:50px 132px'));
 assert(css.includes('.steps,.faq{padding:var(--section-space) 0}'));
+assert(css.includes('.brand{gap:10px;font-size:var(--text-lead);font-weight:650;letter-spacing:-.6px}'));
+assert(css.includes('header .brand,footer .brand{font-size:var(--text-body)}'));
 const navStyle = css.match(/header nav\s*\{([^}]*)\}/)[1];
 assert.match(navStyle, /font-weight:\s*400\b/, 'Header links use regular weight');
 for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   const html = read(file);
+  assert.equal((html.match(/class="brand"/g) || []).length, 2);
   const page = html.replaceAll('&nbsp;', ' ');
   assert(html.includes(language === 'ru' ? '18&nbsp;МБ' : 'for&nbsp;macOS.'));
   assert(html.includes(language === 'ru' ? '25&nbsp;файлов' : '18&nbsp;MB'));
@@ -52,9 +195,11 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   }
   assert(!page.includes('region-badge'));
   const subtitle = language === 'ru'
-    ? 'Аналог Send to Kindle для macOS.<br>Работает в России.'
-    : 'An alternative to Send to Kindle for macOS.<br>Works in Russia.';
-  assert(page.includes('<p>' + subtitle + '</p>'));
+    ? 'Быстрая альтернатива Send to Kindle для macOS.<br>0,1 секунды'
+    : 'A fast alternative to Send to Kindle for macOS.<br>0.1 seconds';
+  assert(page.includes('<p>' + subtitle + '<sup><a href="#timing"'));
+  assert(page.includes('</sup>' + (language === 'ru' ? ' до уютного вечера.' : ' to a cozy evening.') + '</p>'));
+  assert.match(page.split('<footer ')[1], /<small id="timing">[^<]*Finder[^<]*0[.,]1[^<]*Drop2Read[^<]*4[.,]7[^<]*Send to Kindle/);
   assert.equal(page.match(/book\.epub/g)?.length, 2);
   assert(!page.includes('Книга.epub'));
   assert.equal(page.split('>Drop2Read</a>').length, 3);
@@ -70,7 +215,6 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   const command = language === 'ru' ? 'Отправить в Kindle' : 'Send to Kindle';
   assert(page.match(/role="img" aria-label="([^"]+)"/)[1].includes(command));
   assert(page.includes('<div class="selected">' + command + '</div>'));
-  assert(page.includes(language === 'ru' ? 'работает из России' : 'works from Russia'));
   if (language === 'en') assert(!/[а-яё]/i.test(page));
   for (const link of ['./', 'en.html']) {
     assert(page.includes(link + '"'), link);
@@ -80,40 +224,63 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(/<div class="download-block"><a class="cta"[^]*?<\/a>\s*<small>macOS[^<]*<\/small><\/div>/.test(page));
   const steps = page.split('<ol>')[1].split('</ol>')[0];
   assert(!steps.includes('<a '));
-  const extension = language === 'ru' ? 'Включи расширение Finder' : 'Enable the Finder extension';
-  assert(steps.split('<li>')[2].startsWith('<h3>' + extension + '</h3>'));
-  const approvedList = language === 'ru'
-    ? 'списке разрешённых адресов твоего аккаунта Amazon'
-    : 'approved sender list in your Amazon account';
-  const amazon = 'https://www.amazon.com/hz/mycd/preferences/myx#/home/settings';
-  assert(steps.includes(approvedList + '.</p>'));
+  const headings = [...steps.matchAll(/<li><h3>([^<]+)<\/h3>/g)].map(match => match[1]);
+  assert.deepEqual(headings, language === 'ru'
+    ? ['Установи приложение', 'Пройди настройку', 'Отправь первую книгу']
+    : ['Install the app', 'Set up the app', 'Send your first book']);
+  assert(css.includes('counter-increment:i;content:counter(i)'));
   assert(!steps.includes('<details'));
-  const setup = language === 'ru'
-    ? ['Открыть настройки', 'Источники файлов', 'Включи Drop2Read.</p>', 'Введи адрес Kindle', 'Почты']
-    : ['Open Settings', 'File Providers', 'Enable Drop2Read.</p>', 'Enter your Kindle', 'Apple Mail'];
-  let position = -1;
-  for (const label of setup) {
-    position = steps.indexOf(label, position + 1);
-    assert(position >= 0, label);
-  }
+  const instructions = [...steps.matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]);
+  assert.deepEqual(instructions, language === 'ru'
+    ? ['Открой скачанный DMG и перетащи Drop2Read в «Программы».', 'Запусти Drop2Read и следуй пошаговым подсказкам на экране.', 'В Finder выдели одну или несколько книг, нажми правой кнопкой мыши и выбери «Отправить в Kindle».']
+    : ['Open the downloaded DMG and drag Drop2Read to Applications.', 'Launch Drop2Read and follow the step-by-step instructions on the screen.', 'In Finder, select one or more books, right-click and choose “Send to Kindle”.']);
   const faq = page.split('id="faq"')[1].split('</section>')[0];
   assert.doesNotMatch(faq, /<details\b[^>]*\sopen(?=[\s=>])/i, language + ' FAQ must start collapsed');
+  const externalLabels = [...html.split('id="faq"')[1].split('</section>')[0].matchAll(/<a href="https?:[^>]+>([^<]+)<\/a>/g)];
+  assert.equal(externalLabels.length, 4);
+  for (const [, label] of externalLabels) assert.match(label, /^[^↗]+&nbsp;↗$/);
   const launch = faq.split('<details id="launch"')[1]?.split('</details>')[0];
-  assert(launch?.includes('https://support.apple.com/'));
-  assert(faq.includes('href="' + amazon + '" target="_blank" rel="noopener"'));
+  assert(launch?.includes(language === 'ru' ? 'Все равно открыть' : 'Open Anyway'));
   const questions = [...faq.matchAll(/<summary>([^<]+)<\/summary>/g)].map(m => m[1]);
   const order = language === 'ru'
-    ? ['Как работает', 'На каких Mac', 'Что делать, если Mac', 'Где найти адрес', 'Как добавить адрес отправителя', 'Что делать, если настройки Amazon', 'Как отправить первую книгу']
-    : ['How does', 'Which Macs', 'What if my Mac', 'Where do I find', 'How do I approve', 'What if the Amazon', 'How do I send'];
+    ? ['Зачем нужен Drop2Read, если есть Send to Kindle?', 'Приложение бесплатное?', 'Как работает', 'На каких компьютерах работает Drop2Read?', 'Что делать, если Mac', 'Какие файлы', 'Какие данные обо мне собирает приложение?', 'Столкнулся с проблемами в настройках?']
+    : ['Why use Drop2Read if I already have Send to Kindle?', 'Is the app free?', 'How does', 'Which computers does Drop2Read work on?', 'What if my Mac', 'Which files', 'What data does the app collect about me?', 'Having trouble with setup?'];
   order.forEach((prefix, i) => assert(questions[i]?.startsWith(prefix), prefix));
-  const approval = faq.split('<details id="approve-sender">')[1]?.split('</details>')[0];
-  assert(approval?.includes(amazon) && approval.includes('Approved Personal Document Email List'));
-  assert(approval.includes('Add a new e-mail address') && approval.includes('Add Address'));
-  const help = faq.split('<details id="amazon-help">')[1]?.split('</details>')[0];
-  assert(help && help.includes('Personal Document Settings') && help.includes('Approved Personal Document Email List'));
-  assert(help.includes('href="https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H" target="_blank" rel="noopener"'));
+  assert.doesNotMatch(page, /#(?:approve-sender|amazon-help)\b/);
   assert(faq.includes(command));
-  assert(faq.includes(language === 'ru' ? 'Адрес разрешён, отправить' : 'Sender approved, send'));
+  assert.equal(questions.length, 8);
+  assert.doesNotMatch(faq, /Адрес разрешён, отправить|Sender approved, send|delivery reports|отчётами/);
+  assert(launch.includes('/releases/latest') && !/Почт|Mail|releases\/tag/.test(launch));
+  const answers = faq.split('</details>');
+  const channel = language === 'ru' ? 'канал в Telegram' : 'Telegram channel';
+  assert(answers[7].includes('<a href="https://t.me/its_too_much" target="_blank" rel="noopener">' + channel + ' ↗</a>'));
+  assert.equal(faq.split('https://t.me/its_too_much').length, 2);
+  assert(!faq.includes('Finder Sync'));
+  assert(answers[6].includes(language === 'ru' ? 'не передаёт разработчику' : 'doesn’t send the developer'));
+  assert(answers[6].includes(language === 'ru' ? 'на твоём Mac' : 'on your Mac'));
+  assert(answers[6].includes(language === 'ru' ? 'почтовой службы и Amazon' : 'email provider’s servers and Amazon’s servers'));
+  const comparison = [...answers[0].matchAll(/<p>([^<]+)<\/p>/g)].map(m => m[1]);
+  assert.equal(comparison.length, 5);
+  assert(comparison[0].includes('Finder'));
+  assert(comparison[1].includes('Send to Kindle'));
+  assert(comparison[2].includes(command));
+  assert(comparison[2].includes(language === 'ru' ? 'отправляются в фоне' : 'in the background'));
+  assert(comparison[3].includes(language === 'ru' ? 'до 25 файлов' : '25 files at a time'));
+  assert.equal(comparison[4], language === 'ru' ? 'Ну и Drop2Read всё-таки симпатичнее :)' : 'And Drop2Read is prettier, too :)');
+  assert.equal(answers[1].split('<p>').length, 2);
+  assert.deepEqual([...answers[1].matchAll(/ <a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(m => m.slice(1)), [
+    ['https://github.com/escapism-commits/Drop2Read/blob/main/LICENSE', 'GPLv3 ↗'],
+    ['https://boosty.to/its_too_much/donate', language === 'ru' ? 'на Boosty ↗' : 'on Boosty ↗']
+  ]);
+  for (const answer of answers.slice(0, questions.length)) {
+    const text = answer.split('</summary>')[1].replace(/<[^>]+>/g, ' ');
+    assert.doesNotMatch(text, /(?<!\p{L})(я|меня|мне|мной|мой|моя|моё|мои|I|me|my|mine|myself)(?!\p{L})/iu);
+  }
+  assert(answers[2].includes(command) && answers[2].includes(language === 'ru'
+    ? 'Самому открывать «Почту»' : 'You don’t need to open Mail'));
+  assert(answers[3].includes(language === 'ru'
+    ? '</p><p>Версии для Windows пока нет. Она в разработке.'
+    : '</p><p>The Windows version is still in development and isn’t available yet.'));
   const nav = page.split('<nav')[1].split('</nav>')[0];
   const start = language === 'ru' ? 'Как начать' : 'Get started';
   assert(nav.includes('href="#start">' + start + '</a>'));
@@ -122,8 +289,8 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(heading.indexOf('/GUIDE.md') > heading.indexOf('</h2>'));
   assert.equal(page.split('/GUIDE.md').length, 2);
   assert(nav.includes('>GitHub ↗</a>'));
-  const support = language === 'ru' ? 'Поддержать на Boosty ↗' : 'Support on Boosty ↗';
-  assert(nav.replace(/<\/?span>/g, '').includes('>' + support + '</a>'));
+  const support = language === 'ru' ? 'Сказать спасибо ↗' : 'Say thanks ↗';
+  assert(nav.includes('>' + support + '</a>'));
   assert(nav.includes('href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener"'));
   assert(!page.includes('/stargazers') && !page.includes('id="stars"'));
   assert(!page.includes('github.js'));
@@ -134,6 +301,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.12.1</a>'));
   assert(!/forks|followers|Подписчики автора|Форки/i.test(page));
   const footer = page.split('<footer ')[1];
+  assert(footer.includes('>' + support + '</a>'));
   assert(!page.includes('href="https://github.com/escapism-commits"'));
   assert(!page.includes('@escapism-commits'));
   assert(footer.includes('href="https://boosty.to/its_too_much/donate"'));
