@@ -70,7 +70,7 @@ enum KindleSelection {
 // Shared by Finder and the host. A retry is safe only before any handoff
 // or after a definite rejection of the first message.
 struct SendNotice {
-    enum Reason { case failed, filesChanged, permission, unknown, selectionTooLarge, readerUnavailable }
+    enum Reason { case failed, filesChanged, permission, unknown, selectionTooLarge, fileTooLarge, readerUnavailable }
     let title: String
     let details: String
 
@@ -89,8 +89,19 @@ struct SendNotice {
             details = localized("Проверь адрес Kindle в настройках приложения.", "Check the Kindle address in the app settings.")
         case .unknown:
             title = localized("Не удалось подтвердить отправку", "Couldn’t confirm sending")
-            details = localized("Проверь папку «Отправленные» в «Почте».", "Check the Sent mailbox in Mail.")
-        case .permission, .failed, .filesChanged, .selectionTooLarge:
+            details = localized("Письмо могло уйти. Перед повторной отправкой проверь «Исходящие» и «Отправленные» в «Почте».",
+                                "The email may have been sent. Check Outbox and Sent in Mail before trying again.")
+        case .filesChanged:
+            title = localized("Файлы изменились", "Files changed")
+            details = localized("Проверь файлы и выбери их заново в Finder.", "Check the files and select them again in Finder.")
+        case .selectionTooLarge:
+            title = localized("Слишком много файлов", "Too many files")
+            details = localized("Выбери меньше файлов в Finder.", "Select fewer files in Finder.")
+        case .fileTooLarge:
+            title = localized("Файл слишком большой", "File too large")
+            details = localized("Выбери файл размером до \(KindleSelection.maxMegabytes) МБ.",
+                                "Choose a file up to \(KindleSelection.maxMegabytes) MB.")
+        case .permission, .failed:
             title = localized("Не удалось отправить книги", "Couldn’t send books")
             if reason == .permission {
                 details = localized(

@@ -13,68 +13,6 @@ on mailAccounts()
     end timeout
 end mailAccounts
 
-on deliveryStatus(trackedSubjects, trackedRecipients)
-    with timeout of 3 seconds
-        tell application id "com.apple.mail"
-            set snapshots to {}
-            repeat with i from 1 to count of trackedSubjects
-                set token to item i of trackedSubjects
-                set expectedAddress to item i of trackedRecipients
-                set sentMatches to (messages of sent mailbox whose subject is token)
-                set queuedItems to (messages of outbox whose subject is token)
-                set draftCount to count of (messages of drafts mailbox whose subject is token)
-                set matched to true
-                set originalID to ""
-                repeat with candidate in (sentMatches & queuedItems)
-                    set recipientsFound to address of every to recipient of candidate
-                    if (count of recipientsFound) is not 1 then
-                        set matched to false
-                    else if (item 1 of recipientsFound) is not expectedAddress then
-                        set matched to false
-                    end if
-                    considering case
-                        if (subject of candidate) is not token then set matched to false
-                    end considering
-                end repeat
-                if matched and (count of sentMatches) is 1 then
-                    set messageIdentifier to message id of item 1 of sentMatches
-                    if messageIdentifier is not missing value then set originalID to messageIdentifier
-                end if
-                set end of snapshots to {token, count of sentMatches, count of queuedItems, draftCount, matched, originalID}
-            end repeat
-            return snapshots
-        end tell
-    end timeout
-end deliveryStatus
-
--- A bounded, read-only pass. Only return structured reports that reference
--- one of our original message IDs. Never open a message or change its flags.
-on deliveryReports(identifiers)
-    set foundReports to {}
-    set sinceDate to (current date) - (7 * days)
-    with timeout of 3 seconds
-        tell application id "com.apple.mail"
-            set candidates to (messages of inbox whose date received > sinceDate and (sender contains "mailer-daemon" or sender contains "postmaster"))
-            set inspected to 0
-            repeat with candidate in candidates
-                if inspected ≥ 20 then exit repeat
-                set inspected to inspected + 1
-                if (message size of candidate) ≤ 262144 and (all headers of candidate) contains "multipart/report" then
-                    set rawReport to source of candidate
-                    repeat with originalID in identifiers
-                        if rawReport contains (contents of originalID) then
-                            set end of foundReports to rawReport
-                            exit repeat
-                        end if
-                    end repeat
-                end if
-            end repeat
-        end tell
-    end timeout
-    return foundReports
-end deliveryReports
-
-
 on senderMatches(actualSender, expectedSender)
     if actualSender is missing value or expectedSender is missing value then return false
     set whitespace to current application's NSCharacterSet's whitespaceAndNewlineCharacterSet()

@@ -1,7 +1,9 @@
 import AppKit
 import Carbon
+import FinderSync
 
 private let settings = UserDefaults.standard
+private let setup = SetupProgress(store: settings)
 private let recipientKey = "KindleRecipient"
 private let senderKey = "MailSender"
 private let closeMailKey = "CloseMailAfterSending"
@@ -10,12 +12,12 @@ private let closeMailKey = "CloseMailAfterSending"
 final class KindleApp: NSObject, NSApplicationDelegate {
     private var receivedFiles = false
     private var statusPanel: NSPanel?
+    private var helpStatus: MailDeliveryStatus?
     private var dismissStatus: Task<Void, Never>?
     private var mailAutomation: MailAutomation?
     private var settingsWindow: KindleSettingsWindow?
     private var queue = SendQueue()
-    private var pendingDelivery: [MailTracking] = []
-    private var partialFailure = false
+
     private var processingSelections = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -26,7 +28,8 @@ final class KindleApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !processingSelections || settingsWindow != nil { showSettings() }
+        if let settingsWindow { settingsWindow.bringToFront(reopening: true) }
+        else if !processingSelections { showSettings() }
         return false
     }
 
@@ -54,7 +57,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             let result = FinderRequest.readSelections(filenames.map { URL(fileURLWithPath: $0) })
             for selection in result.selections { self.enqueue(selection) }
             if result.failed {
-                let uncertain = result.missing || self.processingSelections || !self.pendingDelivery.isEmpty
+                let uncertain = result.missing || self.processingSelections
                 self.showSendNotice(SendNotice(uncertain ? .unknown : .failed))
             }
             self.terminateIfIdle()
@@ -62,10 +65,16 @@ final class KindleApp: NSObject, NSApplicationDelegate {
     }
 
     private func enqueue(_ request: FinderRequest.Selection) {
-        guard settingsWindow?.hasKindleAddressDraft != true else { showSettings(); return }
+        if settingsWindow?.waiting != nil {
+            showSettings()
+            showAlert(localized("Отправка приостановлена", "Sending paused"),
+                      details: localized("Сначала продолжи или отмени предыдущую отправку. Затем выбери новые файлы в Finder ещё раз.", "Resume or cancel the pending send, then select the new files in Finder again."))
+            return
+        }
         guard queue.enqueue(request, readers: configuredReaders()) else { return }
         guard !processingSelections else { return }
         dismissStatus?.cancel()
+        statusPanel?.orderOut(nil)
         dismissStatus = nil
         processingSelections = true
         Task { await processSelections() }
@@ -73,72 +82,76 @@ final class KindleApp: NSObject, NSApplicationDelegate {
 
     private func processSelections() async {
         while let entry = queue.first {
-            let accepted = await sendSelection(entry)
+            dismissStatus?.cancel()
+            dismissStatus = nil
+            statusPanel?.orderOut(nil)
+            let accepted: Bool
+            if settingsWindow?.waiting != nil {
+                showAlert(localized("Есть незавершённая отправка", "A send is pending"),
+                          details: localized("Дополнительные файлы не отправлены. Выбери их снова после настройки.", "Select the additional files again after setup."))
+                accepted = false
+            } else {
+                accepted = await sendSelection(entry)
+            }
             queue.complete(accepted: accepted)
         }
         processingSelections = false
 
-        // Only the current send drives the transient status panel and optional Mail quit.
-        if let mail = mailAutomation, !pendingDelivery.isEmpty {
-            dismissStatus = Task {
-                await self.confirmDelivery(using: mail)
-            }
-        } else {
-            terminateIfIdle()
-        }
+        if dismissStatus == nil { terminateIfIdle() }
     }
 
-    private func confirmDelivery(using mail: MailAutomation) async {
-        let clock = ContinuousClock()
-        let start = clock.now
-        var report = MailDeliveryReport(expected: pendingDelivery.count)
-        var displayed: MailDeliveryStatus = .handedOff
-        showStatus(displayed.title, symbol: "envelope")
-        var hideAfter = start + .seconds(5)
-        var nextReceiptCheck = start
-        while !Task.isCancelled, clock.now < start + .seconds(120) {
-            var states = (try? mail.deliveryStatus(for: &pendingDelivery)) ?? []
-            var next = report
-            next.record(states)
-            let finalPoll = clock.now >= start + .seconds(115)
-            if (next.hasStableCopies && clock.now >= nextReceiptCheck) || finalPoll {
-                states = mail.resolve(states, tracking: pendingDelivery)
-                nextReceiptCheck = clock.now + .seconds(10)
-            }
-            report.record(states)
-            if report.finished || finalPoll { break }
-            let status: MailDeliveryStatus = report.hasOutbox ? .outbox : .unconfirmed
-            if displayed != status && (report.hasOutbox || displayed == .outbox || clock.now >= start + .seconds(3)) {
-                displayed = status
-                showStatus(status.title, symbol: "clock")
-                hideAfter = clock.now + .seconds(5)
-            }
-            if clock.now >= hideAfter { statusPanel?.orderOut(nil) }
-            // Slow down once sent copies are stable, leaving time for a delayed receipt.
-            let delay: Duration = report.hasStableCopies ? .seconds(5) : .seconds(1)
-            try? await clock.sleep(until: min(clock.now + delay, start + .seconds(115)))
+    private func showAccepted(using mail: MailAutomation) {
+        showStatus(MailDeliveryStatus.sent.title, symbol: "checkmark", help: .sent)
+        dismissStatus = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            statusPanel?.orderOut(nil)
+            if settings.bool(forKey: closeMailKey) { mail.closeMail() }
+            dismissStatus = nil
+            terminateIfIdle()
         }
-        guard !Task.isCancelled else { return }
-        let status: MailDeliveryStatus
-        if report.states.allSatisfy({ $0 == .rejected }) && !report.states.isEmpty { status = .notSent }
-        else if partialFailure { status = .unconfirmed }
-        else if report.canCloseMail { status = .sent }
-        else if report.states.allSatisfy({ $0 == .outbox }) && !report.states.isEmpty { status = .outbox }
-        else { status = .unconfirmed }
-        showStatus(status.title, symbol: status == .sent ? "checkmark" : status == .notSent ? "xmark" : "clock")
-        if status == .sent && settings.bool(forKey: closeMailKey) { mail.closeMail() }
-        pendingDelivery.removeAll()
-        partialFailure = false
-        try? await Task.sleep(for: .seconds(5))
-        guard !Task.isCancelled else { return }
-        statusPanel?.orderOut(nil)
-        dismissStatus = nil
-        terminateIfIdle()
     }
 
     private func terminateIfIdle() {
         guard settingsWindow == nil, !processingSelections, dismissStatus == nil else { return }
         NSApp.terminate(nil)
+    }
+
+    private func confirmSender(_ sender: String, recipient: String) -> Bool {
+        let pair = SetupChecks.pair(sender: sender, recipient: recipient)
+        if setup.approved(pair) { return true }
+        let alert = SetupChecks.amazonAlert(sender: sender, recipient: recipient)
+        NSApp.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        setup.approve(pair)
+        return true
+    }
+
+    @objc private func deliveryHelp() {
+        statusPanel?.orderOut(nil)
+        if let status = helpStatus, let advice = status.mailAdvice {
+            showSettings()
+            showMailAdvice(status.title, advice)
+            return
+        }
+        showSettings()
+        let alert = NSAlert()
+        alert.messageText = localized("Книга не появилась на Kindle?", "Book missing on Kindle?")
+        alert.informativeText = localized("Проверь «Исходящие» и «Отправленные» в «Почте», адрес Kindle и список разрешённых отправителей в Amazon.", "Check Outbox and Sent in Mail, your Kindle address and your approved senders on Amazon.")
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: localized("Проверить отправителя ↗", "Check sender ↗"))
+        alert.addButton(withTitle: localized("Открыть «Почту»", "Open Mail"))
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: NSWorkspace.shared.open(AmazonLinks.amazon)
+        case .alertThirdButtonReturn:
+            if let mail = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.mail") { NSWorkspace.shared.open(mail) }
+        default: break
+        }
+    }
+
+    private func pauseForSetup(_ entry: SendQueue.Entry, needsSender: Bool = false, permissionDenied: Bool = false) {
+        showSettings()
+        settingsWindow?.pause(entry, needsSender: needsSender, permissionDenied: permissionDenied)
     }
 
     private func sendSelection(_ entry: SendQueue.Entry) async -> Bool {
@@ -147,8 +160,19 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         let reader = entry.reader
         let plan = KindleSelection.plan(for: request.urls)
         guard plan.canSend(allowSplit: request.split) else {
-            if !request.urls.isEmpty && plan.unsupportedFiles.isEmpty {
-                showSendNotice(SendNotice(.filesChanged))
+            if request.urls.contains(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) {
+                showSettings()
+                let alert = NSAlert()
+                alert.messageText = localized("Не удалось открыть книгу", "Can’t open the book")
+                alert.informativeText = localized("Проверь, что файл на месте и доступен в разделе «Файлы и папки». Повтори отправку из Finder.", "Check the file and access in Files and Folders, then try again from Finder.")
+                alert.addButton(withTitle: localized("Открыть настройки", "Open Settings"))
+                alert.addButton(withTitle: localized("Отмена", "Cancel"))
+                if alert.runModal() == .alertFirstButtonReturn {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+                }
+            } else if !request.urls.isEmpty && plan.unsupportedFiles.isEmpty {
+                let tooLarge = plan.problem != nil && plan.batches.isEmpty
+                showSendNotice(SendNotice(tooLarge ? .fileTooLarge : .filesChanged))
             }
             return false
         }
@@ -158,40 +182,38 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             showAlert(notice.title, details: notice.details)
             return false
         }
-        guard let reader,
-              let sender = settings.string(forKey: senderKey) else {
+        if settingsWindow?.setupScreen?.page == .ready { settingsWindow?.setupScreen?.finish?() }
+        guard setup.finished, settingsWindow?.isReplayingSetup != true, let reader, let sender = settings.string(forKey: senderKey), !sender.isEmpty,
+              settingsWindow?.hasKindleAddressDraft != true else {
+            pauseForSetup(entry)
+            return false
+        }
+        guard entry.matches(readers) else {
             showSettings()
             return false
         }
-        guard entry.matches(readers), settingsWindow?.hasKindleAddressDraft != true else {
-            showSettings()
-            return false
-        }
+        guard confirmSender(sender, recipient: reader.address) else { return false }
         guard let mail = mailConnection() else {
             showSendNotice(SendNotice(.failed))
             return false
         }
 
-        showStatus(localized("Подключаемся к Почте…", "Connecting to Mail…"), symbol: "envelope")
-        var accepted = 0
-        var attemptedTracking: MailTracking?
-        var rejected = false
+        showStatus(MailDeliveryStatus.handedOff.title, symbol: "envelope")
+        var submission = MailAutomation.Batch(expected: plan.batches.count)
+        var accepted: Int { submission.accepted }
+        var sending = false
         do {
             let accounts = try await mail.accounts(waitingFor: sender)
             guard accounts.contains(where: { $0.caseInsensitiveCompare(sender) == .orderedSame }) else {
                 statusPanel?.orderOut(nil)
-                showSettings()
-                settingsWindow?.showMissingSender(from: accounts)
+                pauseForSetup(entry, needsSender: true)
                 return false
             }
             settingsWindow?.refreshSenderConnection(from: accounts)
             for urls in plan.batches {
-                let progress = plan.batches.count > 1 ? localized("Передаём письмо \(accepted + 1) из \(plan.batches.count)…", "Passing email \(accepted + 1) of \(plan.batches.count) to Mail…") : localized("Передаём письмо в Почту…", "Passing email to Mail…")
-                showStatus(progress, symbol: "envelope")
                 await Task.yield()
                 // Validate again after Mail startup and the last suspension before sending.
                 guard KindleSelection.plan(for: urls).canSend(allowSplit: false) else {
-                    if !pendingDelivery.isEmpty { partialFailure = true }
                     showSendNotice(SendNotice(.filesChanged, accepted: accepted, total: plan.batches.count))
                     return accepted > 0
                 }
@@ -199,7 +221,6 @@ final class KindleApp: NSObject, NSApplicationDelegate {
                       request.readerID != nil || settingsWindow?.matchesSavedReader(reader) != false,
                       settingsWindow?.hasKindleAddressDraft != true,
                       settings.string(forKey: senderKey) == sender else {
-                    if !pendingDelivery.isEmpty { partialFailure = true }
                     statusPanel?.orderOut(nil)
                     if accepted > 0 {
                         showSendNotice(SendNotice(.readerUnavailable, accepted: accepted, total: plan.batches.count))
@@ -207,33 +228,31 @@ final class KindleApp: NSObject, NSApplicationDelegate {
                     return accepted > 0
                 }
                 let item = MailTracking(recipient: reader.address)
-                attemptedTracking = item
+                sending = true
                 let result = try mail.send(urls, tracking: item, sender: sender)
-                guard result == .queued else {
-                    rejected = result == .rejected
-                    throw MailAutomation.Failure(code: 0, details: "")
-                }
-                pendingDelivery.append(item)
-                accepted += 1
-                attemptedTracking = nil
-            }
-        } catch {
-            let code = (error as? MailAutomation.Failure)?.code
-            statusPanel?.orderOut(nil)
-            if let item = attemptedTracking {
-                let status: MailDeliveryStatus = rejected || code == -1743 ? .notSent : .unconfirmed
-                if status == .unconfirmed { pendingDelivery.append(item) }
-                if !pendingDelivery.isEmpty && (status == .notSent || accepted + 1 < plan.batches.count) { partialFailure = true }
-                if code != -1743 {
-                    if status == .notSent || plan.batches.count > 1 {
-                        showSendNotice(SendNotice(status == .notSent ? .failed : .unknown,
+                sending = false
+                guard submission.record(result) else {
+                    statusPanel?.orderOut(nil)
+                    if result == .rejected || plan.batches.count > 1 {
+                        showSendNotice(SendNotice(result == .rejected ? .failed : .unknown,
                                                   accepted: accepted, total: plan.batches.count))
                     }
                     return accepted > 0
                 }
             }
-            if !pendingDelivery.isEmpty { partialFailure = true }
+            if submission.complete { showAccepted(using: mail) }
+        } catch {
+            let code = (error as? MailAutomation.Failure)?.code
+            statusPanel?.orderOut(nil)
+            if sending && code != -1743 {
+                showSendNotice(SendNotice(.unknown, accepted: accepted, total: plan.batches.count))
+                return accepted > 0
+            }
             NSLog("Kindle Mail operation failed (code %ld).", code ?? (error as NSError).code)
+            if code == -1743 && accepted == 0 {
+                pauseForSetup(entry, permissionDenied: true)
+                return false
+            }
             showSendNotice(SendNotice(code == -1743 ? .permission : .failed,
                                       accepted: accepted, total: plan.batches.count))
         }
@@ -254,9 +273,25 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func showStatus(_ message: String, symbol: String) {
+    private func showMailAdvice(_ title: String, _ details: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = details
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: localized("Открыть «Почту»", "Open Mail"))
+        NSApp.activate()
+        if alert.runModal() == .alertSecondButtonReturn,
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.mail") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func showStatus(_ message: String, symbol: String, help: MailDeliveryStatus? = nil) {
         statusPanel?.orderOut(nil)
-        let panel = KindleInterface.status(message, symbol: symbol)
+        helpStatus = help
+        let caption = help?.mailAdvice == nil ? nil : localized("Что проверить?", "What should I check?")
+        let panel = KindleInterface.status(message, symbol: symbol, helpTarget: self,
+                                           helpAction: help == nil ? nil : #selector(deliveryHelp), helpTitle: caption)
         statusPanel = panel
         panel.orderFrontRegardless()
     }
@@ -273,12 +308,41 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             terminateIfIdle()
             return
         }
+        // A Finder-only launch stays an agent. Create the first visible
+        // window only after AppKit has switched to a regular application.
+        if previous == nil { NSApp.setActivationPolicy(.regular) }
         let window = KindleSettingsWindow(
             readers: configuredReaders(),
             senderAddress: settings.string(forKey: senderKey) ?? "",
             closesMail: settings.bool(forKey: closeMailKey),
             replacing: previous
         )
+
+        window.confirmResume = { [weak window] alert, complete in
+            guard let parent = window?.window else { complete(false); return }
+            alert.beginSheetModal(for: parent) { complete($0 == .alertSecondButtonReturn) }
+        }
+        window.onResume = { [weak self] request, reader, sender in
+            guard let self else { return }
+            let readers = self.configuredReaders()
+            guard readers.destination(for: request.readerID) == reader,
+                  settings.string(forKey: senderKey) == sender else {
+                self.showSendNotice(SendNotice(.readerUnavailable))
+                return
+            }
+            self.enqueue(request)
+        }
+        window.finderEnabled = { FIFinderSyncController.isExtensionEnabled }
+        window.finderRunning = {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "local.sendtokindle.finder").contains {
+                !$0.isTerminated && KindleSettingsWindow.matchesFinder($0.executableURL, in: Bundle.main.bundleURL)
+            }
+        }
+        window.manageFinder = { FIFinderSyncController.showExtensionManagementInterface() }
+        window.explainMailSetup = {
+            let alert = KindleInterface.mailSetupAlert()
+            return alert.runModal() == .alertFirstButtonReturn
+        }
         window.loadAccounts = { [weak self] in
             guard let mail = self?.mailConnection() else {
                 throw MailAutomation.Failure(code: 0, details: localized("Не удалось подключиться к Почте.", "Couldn’t connect to Mail."))
@@ -315,9 +379,18 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             self?.settingsWindow = nil
             self?.terminateIfIdle()
         }
-        if previous == nil { NSApp.setActivationPolicy(.regular) }
+        window.beginSetup(setup, replacing: previous, showCompletion: showCompletionOnLaunch, reviewAmazon: reviewAmazonOnLaunch, reviewFinder: reviewFinderOnLaunch)
+        showCompletionOnLaunch = false
+        reviewAmazonOnLaunch = false
+        reviewFinderOnLaunch = false
+
         window.show()
     }
+
+    // Replay just the completed screen once without clearing setup or loading Mail.
+    private var reviewFinderOnLaunch = CommandLine.arguments.contains("--review-setup-finder")
+    private var reviewAmazonOnLaunch = CommandLine.arguments.contains("--review-setup-amazon")
+    private var showCompletionOnLaunch = CommandLine.arguments.contains("--show-setup-completion")
 
     private func showSendNotice(_ notice: SendNotice) {
         statusPanel?.orderOut(nil)

@@ -13,7 +13,7 @@ private final class AddressMenuRow: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return hit is NSImageView ? self : hit
+        return hit is NSImageView || hit is NSTextField ? self : hit
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -68,9 +68,10 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
     private let remove: ((String) -> Void)?
 
     static var addKindleTitle: String { localized("Добавить адрес Kindle", "Add") }
-    static var addSenderTitle: String { localized("Добавить адрес отправителя", "Add Mail Account…") }
+    static var addSenderTitle: String { localized("Добавить адрес отправителя", "Add Sender Address") }
 
-    init(addresses: [String], currentAddress: String, addTitle: String = AddressMenu.addKindleTitle,
+    init(addresses: [String], currentAddress: String, emptyTitle: String? = nil, newAddresses: Set<String> = [],
+         addTitle: String = AddressMenu.addKindleTitle,
          add: (() -> Void)? = nil, remove: ((String) -> Void)? = nil, select: @escaping (String) -> Void) {
         self.select = select
         self.add = add
@@ -84,10 +85,23 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
             item.keyEquivalentModifierMask = []
             item.target = self
             item.state = address.caseInsensitiveCompare(selected) == .orderedSame ? .on : .off
-            item.view = addressRow(address, selected: item.state == .on)
+            item.view = addressRow(address, selected: item.state == .on, isNew: newAddresses.contains(address.lowercased()))
             addItem(item)
         }
-        if add != nil && !addresses.isEmpty {
+        if addresses.isEmpty, let emptyTitle {
+            let item = NSMenuItem(title: emptyTitle, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            let row = AddressMenuRow(height: 28)
+            let label = NSTextField(labelWithString: emptyTitle)
+            label.frame = NSRect(x: 8, y: 5, width: row.bounds.width - 16, height: 18)
+            label.autoresizingMask = .width
+            label.textColor = .secondaryLabelColor
+            label.font = .systemFont(ofSize: 13)
+            row.addSubview(label)
+            item.view = row
+            addItem(item)
+        }
+        if add != nil && !items.isEmpty {
             let divider = NSMenuItem.separator()
             divider.view = AddressMenuRow(height: 7)
             divider.view?.frame.size.width = Self.fieldWidth
@@ -110,7 +124,7 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
         add?()
     }
 
-    private func addressRow(_ address: String, selected: Bool, adding: Bool = false) -> NSView {
+    private func addressRow(_ address: String, selected: Bool, isNew: Bool = false, adding: Bool = false) -> NSView {
         let row = AddressMenuRow(height: 28)
         if selected || adding {
             let mark = NSImageView(frame: NSRect(x: 9, y: 7, width: 14, height: 14))
@@ -136,6 +150,18 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
             cell.lineBreakMode = .byTruncatingMiddle
         }
         if selected { pick.setAccessibilityHelp(localized("Текущий адрес", "Current address")) }
+        if isNew && !removable {
+            let badge = NSTextField(labelWithString: localized("Новый", "New"))
+            badge.font = .systemFont(ofSize: 12, weight: .medium)
+            badge.textColor = KindleTheme.current.emphasis
+            badge.sizeToFit()
+            badge.frame.origin = NSPoint(x: row.bounds.width - badge.frame.width - 10,
+                                         y: round((row.bounds.height - badge.frame.height) / 2))
+            badge.autoresizingMask = .minXMargin
+            pick.frame.size.width = badge.frame.minX - pick.frame.minX - 8
+            pick.setAccessibilityLabel(address + ", " + badge.stringValue)
+            row.addSubview(badge)
+        }
         row.addSubview(pick)
         guard removable else { return row }
         let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)

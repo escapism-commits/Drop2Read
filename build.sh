@@ -28,8 +28,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Drop2Read</string>
   <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.12.0</string>
-  <key>CFBundleVersion</key><string>112</string>
+  <key>CFBundleShortVersionString</key><string>1.12.1</string>
+  <key>CFBundleVersion</key><string>224</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key>
@@ -67,7 +67,7 @@ cat > "$extension/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>1.14</string>
-  <key>CFBundleVersion</key><string>16</string>
+  <key>CFBundleVersion</key><string>17</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.FinderSync</string>
@@ -100,7 +100,7 @@ compile() {
     local architecture="$1"
     local -a flags
     flags=(-target "$architecture-apple-macosx15.0" -module-cache-path "$module_cache/cache-$architecture" -O -whole-module-optimization)
-    xcrun swiftc "${flags[@]}" Sources/main.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
+    xcrun swiftc "${flags[@]}" Sources/main.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
     xcrun swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
       Sources/FinderAction.swift Sources/KindleGlyph.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/KindleFinder-$architecture"
 }

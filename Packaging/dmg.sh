@@ -29,8 +29,11 @@ attached=1
 mkdir "$mount/.background"
 "$work/background" "$mount/.background/Matcha.tiff"
 ditto --noextattr --noqtn "$app" "$mount/Drop2Read.app"
+cp "$app/Contents/Resources/AppIcon.icns" "$mount/.VolumeIcon.icns"
+SetFile -a C "$mount"
 ln -s /Applications "$mount/Applications"
 python3 Packaging/Layout.py "$mount"
+python3 Tests/Installer.py "$mount"
 codesign --verify --deep --strict --all-architectures "$mount/Drop2Read.app"
 hdiutil detach "$mount"
 attached=0

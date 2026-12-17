@@ -16,6 +16,12 @@ if [[ "${1:-}" == "--build" ]]; then
     KINDLE_SIGN_IDENTITY=- KINDLE_MODULE_CACHE="$module_cache" zsh ./build.sh "$app"
     finder="$app/Contents/PlugIns/KindleFinder.appex"
     plutil -lint "$app/Contents/Info.plist" "$finder/Contents/Info.plist"
+    for bundle in "$app" "$finder"; do
+        for key in CFBundleName CFBundleDisplayName; do
+            [[ "$(plutil -extract "$key" raw "$bundle/Contents/Info.plist")" == "Drop2Read" ]]
+        done
+    done
+    print "PASS Названия приложения и модуля Finder"
     xcrun lipo "$app/Contents/MacOS/Drop2Read" -verify_arch arm64 x86_64
     xcrun lipo "$finder/Contents/MacOS/KindleFinder" -verify_arch arm64 x86_64
     [[ -s "$app/Contents/Resources/Send.scpt" ]]
@@ -35,10 +41,19 @@ if [[ "${1:-}" == "--build" ]]; then
     cmp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
     codesign --verify --deep --strict --all-architectures "$app"
     print "PASS Сборка приложения и модуля Finder"
+    xcrun swiftc -module-cache-path "$module_cache" Sources/KindleGlyph.swift Packaging/main.swift -o "$scratch/background"
+    "$scratch/background" "$scratch/Matcha.tiff"
+    [[ -s "$scratch/Matcha.tiff" ]]
+    print "PASS Фон установщика"
+    if python3 -c 'import ds_store, mac_alias' 2>/dev/null; then
+        KINDLE_MODULE_CACHE="$module_cache" zsh Packaging/dmg.sh "$app" "$scratch/installer.dmg"
+    else
+        print "SKIP Проверка DMG требует Packaging/requirements.txt"
+    fi
 else
     xcrun swiftc -module-cache-path "$module_cache" \
         Sources/Selection.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/FinderRequest.swift Sources/FinderAction.swift Sources/MailDelivery.swift Sources/SendHistory.swift Sources/MailAutomation.swift \
-        Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift \
+        Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift \
         Tests/KindleTests.swift -o "$scratch/kindle-tests"
     "$scratch/kindle-tests"
     # Run the production matcher without loading the handlers that talk to Mail.
@@ -47,6 +62,11 @@ else
         cat Tests/SenderAddress.applescript
     } > "$scratch/sender-tests.applescript"
     osascript "$scratch/sender-tests.applescript"
+    if grep -Eq 'sent mailbox|drafts mailbox|messages of outbox|deliveryReports|deliveryStatus' Sources/Send.applescript; then
+        print -u2 "FAIL Sending must not inspect mail folders"
+        exit 1
+    fi
+
 fi
 
 # The website tests are optional on Macs with only the Swift toolchain.

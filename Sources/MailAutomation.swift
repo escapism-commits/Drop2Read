@@ -5,12 +5,14 @@ import Carbon
 final class MailAutomation {
     static let bundleID = "com.apple.mail"
 
+    private let scriptURL: URL
     private let script: NSAppleScript
     private var preparedMail: NSRunningApplication?
 
     init?() {
         guard let url = Bundle.main.url(forResource: "Send", withExtension: "scpt"),
               let script = NSAppleScript(contentsOf: url, error: nil) else { return nil }
+        scriptURL = url
         self.script = script
     }
 
@@ -19,6 +21,46 @@ final class MailAutomation {
         let details: String
 
         var errorDescription: String? { details }
+    }
+
+    // A cold Mail launch can return an empty snapshot before its accounts load.
+    // Retry it once for the picker. Sending still waits for the selected address.
+    static func shouldRetryAccounts(_ addresses: [String], sender: String?, attempts: Int) -> Bool {
+        if let sender { return !addresses.contains { $0.caseInsensitiveCompare(sender) == .orderedSame } }
+        return addresses.isEmpty && attempts < 2
+    }
+
+    // NSAppleScript stays on the main thread. Run only the read-only picker
+    // handler in a separate process, passing the bundled script path as data.
+    nonisolated static func pickerAddresses(scriptURL: URL) async throws -> [String] {
+        try await Task.detached(priority: .userInitiated) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", """
+            on run argv
+                try
+                    set helper to load script (POSIX file (item 1 of argv))
+                    set addresses to helper's mailAccounts()
+                    set AppleScript's text item delimiters to linefeed
+                    return "0" & linefeed & (addresses as text)
+                on error number n
+                    return n as text
+                end try
+            end run
+            """, scriptURL.path]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+            guard process.terminationStatus == 0, let first = lines.first, let code = Int(first) else {
+                throw Failure(code: -1, details: "Mail account lookup failed")
+            }
+            guard code == 0 else { throw Failure(code: code, details: "Mail account lookup failed") }
+            return lines.dropFirst().map(String.init)
+        }.value
     }
 
     func accounts(waitingFor sender: String? = nil) async throws -> [String] {
@@ -49,13 +91,20 @@ final class MailAutomation {
         }
 
         // Retry only the read-only account check. Never resubmit a send after an ambiguous reply.
+        var attempts = 0
         while true {
             do {
-                let addresses = strings(in: try run("mailaccounts", arguments: []))
+                try Task.checkCancellation()
+                let addresses: [String]
+                if sender == nil {
+                    addresses = try await Self.pickerAddresses(scriptURL: scriptURL)
+                    try Task.checkCancellation()
+                } else {
+                    addresses = strings(in: try run("mailaccounts", arguments: []))
+                }
                 preparedMail = mail
-                let ready = sender.map { expected in addresses.contains { $0.caseInsensitiveCompare(expected) == .orderedSame } }
-                    ?? !addresses.isEmpty
-                if ready || !needsStartup || clock.now >= deadline {
+                attempts += 1
+                if !needsStartup || clock.now >= deadline || !Self.shouldRetryAccounts(addresses, sender: sender, attempts: attempts) {
                     return Array(Set(addresses)).sorted()
                 }
             } catch let error as Failure {
@@ -75,6 +124,25 @@ final class MailAutomation {
         }
     }
 
+    // A positive send reply confirms handoff to Mail, not delivery to Kindle.
+    struct Batch {
+        let expected: Int
+        private(set) var accepted = 0
+        private var stopped = false
+
+        init(expected: Int) { self.expected = expected }
+        var complete: Bool { expected > 0 && !stopped && accepted == expected }
+
+        mutating func record(_ reply: Submission) -> Bool {
+            guard !stopped, accepted < expected, reply == .queued else {
+                stopped = true
+                return false
+            }
+            accepted += 1
+            return true
+        }
+    }
+
     func send(_ urls: [URL], tracking: MailTracking, sender: String) throws -> Submission {
         guard tracking.isValid else { return .rejected }
         let files = NSAppleEventDescriptor.list()
@@ -86,67 +154,6 @@ final class MailAutomation {
             files, NSAppleEventDescriptor(string: tracking.subject)
         ])
         return Submission.result(reply.stringValue)
-    }
-
-    private func list(_ values: [String]) -> NSAppleEventDescriptor {
-        let result = NSAppleEventDescriptor.list()
-        for (index, value) in values.enumerated() {
-            result.insert(NSAppleEventDescriptor(string: value), at: index + 1)
-        }
-        return result
-    }
-
-    private func requireMail() throws {
-        guard let mail = preparedMail, !mail.isTerminated else {
-            throw Failure(code: -600, details: localized("Почта закрыта.", "Mail is closed."))
-        }
-    }
-
-    func deliveryStatus(for items: inout [MailTracking]) throws -> [MailDeliveryReport.State] {
-        try requireMail()
-        let reply = try run("deliverystatus", arguments: [list(items.map(\.subject)), list(items.map(\.recipient))])
-        return Self.decodeSnapshot(reply, for: &items)
-    }
-
-    static func decodeSnapshot(_ reply: NSAppleEventDescriptor,
-                               for items: inout [MailTracking]) -> [MailDeliveryReport.State] {
-        guard reply.numberOfItems == items.count, Set(items.map(\.subject)).count == items.count else {
-            return Array(repeating: .pending, count: items.count)
-        }
-        return items.indices.map { index in
-            guard items[index].isValid, let row = reply.atIndex(index + 1), row.numberOfItems == 6,
-                  row.atIndex(1)?.stringValue == items[index].subject,
-                  let sent = row.atIndex(2), let queued = row.atIndex(3), let drafts = row.atIndex(4),
-                  [sent, queued, drafts].allSatisfy({ $0.descriptorType == typeSInt32 }),
-                  let matched = row.atIndex(5), [typeBoolean, typeTrue, typeFalse].contains(matched.descriptorType),
-                  let id = row.atIndex(6)?.stringValue else { return .conflict }
-            let state = MailDeliveryReport.mailboxState(sent: Int(sent.int32Value), outbox: Int(queued.int32Value),
-                                                         drafts: Int(drafts.int32Value), matches: matched.booleanValue)
-            if sent.int32Value == 1, matched.booleanValue {
-                guard let current = MailDeliveryNotice.messageID(id) else { return .conflict }
-                if let previous = items[index].messageID, previous != current { return .conflict }
-                items[index].messageID = current
-            }
-            return state
-        }
-    }
-
-    func notices(for items: [MailTracking]) throws -> [MailDeliveryNotice] {
-        let ids = Set(items.compactMap(\.messageID))
-        guard !ids.isEmpty else { return [] }
-        try requireMail()
-        let result = try run("deliveryreports", arguments: [list(Array(ids))])
-        return strings(in: result).flatMap(MailDeliveryNotice.parse)
-    }
-
-
-    func resolve(_ states: [MailDeliveryReport.State], tracking: [MailTracking]) -> [MailDeliveryReport.State] {
-        let reports = (try? notices(for: tracking)) ?? []
-        let ids = Dictionary(grouping: tracking.compactMap(\.messageID), by: { $0 })
-        return zip(states, tracking).map { state, item in
-            if let id = item.messageID, ids[id]?.count != 1 { return .conflict }
-            return MailDeliveryNotice.resolve(state, for: item, notices: reports)
-        }
     }
 
     func closeMail() {

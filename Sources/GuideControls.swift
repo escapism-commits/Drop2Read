@@ -21,11 +21,8 @@ final class GuideLinkButton: DonationButton {
 
     private func refreshTitle() {
         needsDisplay = true
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: font ?? NSFont.systemFont(ofSize: 13),
-            .foregroundColor: linkColor,
-            .underlineStyle: hovered ? NSUnderlineStyle.single.rawValue : 0
-        ])
+        attributedTitle = settingsLink(title, font: font ?? .systemFont(ofSize: 13),
+                                       color: hovered ? KindleTheme.current.emphasis : linkColor)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -175,7 +172,7 @@ final class GuideCircleButton: NSButton {
             return
         }
         let amount: CGFloat = isHighlighted ? 0.26 : (hovered ? 0.12 : 0)
-        let base = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? theme.strong : theme.accent
+        let base = theme.actionFill
         (base.blended(withFraction: amount, of: .black) ?? base).setFill()
         let x = bounds.midX
         let y = bounds.midY

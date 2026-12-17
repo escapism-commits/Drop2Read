@@ -76,6 +76,10 @@ enum KindleTheme: String, CaseIterable {
     var accent: NSColor {
         self == .matcha ? NSColor(srgbRed: 0.43, green: 0.54, blue: 0.34, alpha: 1) : Self.color(colors.accent)
     }
+    var actionFill: NSColor {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? strong : accent
+    }
+
     var strong: NSColor {
         self == .matcha ? NSColor(srgbRed: 0.26, green: 0.36, blue: 0.21, alpha: 1)
                         : accent.blended(withFraction: 0.22, of: .black) ?? accent

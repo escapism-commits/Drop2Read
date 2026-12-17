@@ -2,6 +2,11 @@ import AppKit
 import FinderSync
 import Vision
 
+private final class PickerProbe: NSObject {
+    var count = 0
+    @objc func clicked(_ sender: NSButton) { count += 1 }
+}
+
 private struct TestFailure: LocalizedError {
     let message: String
     var errorDescription: String? { message }
@@ -34,9 +39,916 @@ private func makeFile(_ directory: URL, name: String, bytes: UInt64 = 1) throws 
 @main
 @MainActor
 struct KindleTests {
+    private static func onboarding(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        defer { AppLanguage.current = saved }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
+            let base = controller.window!.frame.height
+            controller.selectKindleAddress("reader@kindle.com")
+            controller.selectSenderFromMail("test@example.com")
+            try expect(controller.window!.frame.height == base, "Settings stay compact")
+            var queue = SendQueue()
+            let file = try makeFile(directory, name: language.rawValue + ".epub")
+            _ = queue.enqueue(.init(urls: [file]), readers: KindleReaders(devices: []))
+            var calls = 0
+            controller.onResume = { files, reader, from in
+                if files.urls == [file] && reader.address == "reader@kindle.com" && from == "test@example.com" { calls += 1 }
+            }
+            var decision: ((Bool) -> Void)?
+            controller.confirmResume = { _, complete in decision = complete }
+            controller.pause(queue.first!)
+            try expect(calls == 0 && decision != nil, "Require confirmation")
+            decision?(true)
+            decision?(true)
+            try expect(calls == 1 && controller.waiting == nil, "Resume once")
+            controller.pause(queue.first!)
+            decision?(false)
+            try expect(calls == 1 && controller.waiting == nil, "Cancel pending")
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let progress = SetupProgress(store: store)
+            progress.save(.ready)
+            controller.beginSetup(progress)
+            let last = KindleSettingsWindow.kindleRemovalAlert(for: "reader@kindle.com", last: true)
+            try expect(last.informativeText.contains(localized("новый адрес", "another Kindle address")), "Explain last removal")
+            controller.removeKindleAddress("reader@kindle.com")
+            guard let win = controller.window, let form = addressForm(in: win.contentView!),
+                  let field = form.subviews.compactMap({$0 as? NSTextField}).first(where: {$0.placeholderString == "name@kindle.com"}) else {
+                throw TestFailure(message: "Missing recipient field")
+            }
+            try expect(field.stringValue.isEmpty && field.currentEditor() != nil, "Focus empty Kindle field after last removal")
+            decision = nil
+            controller.pause(queue.first!)
+            try expect(controller.setupScreen == nil && progress.finished && decision == nil &&
+                       form.subviews.compactMap({$0 as? NSTextField}).contains { $0.stringValue.contains(localized("продолжить отправку", "continue sending")) },
+                       "Ask for an address without restarting setup")
+            controller.selectKindleAddress("invalid")
+            try expect(decision == nil && controller.waiting != nil, "Never send invalid drafts")
+            controller.selectKindleAddress("reader@kindle.com")
+            try expect(decision != nil && calls == 1, "Confirm before resuming after replacement")
+            decision?(true)
+            try expect(calls == 2 && controller.waiting == nil, "Sender preserved and selected files resumed once")
+            controller.pause(queue.first!, permissionDenied: true)
+            try expect(controller.setupScreen?.page == .sender && controller.setupScreen?.permissionDenied == true, "Permission recovery")
+        }
+    }
+
+    private static func senderContinue(_ directory: URL) throws {
+        let fixture = directory.appendingPathComponent("mock accounts.scpt")
+        for (body, expected): (String, [String]) in [("return {}", []), ("return {\"a@example.org\", \"b@example.org\"}", ["a@example.org", "b@example.org"]), ("error number -1743", [])] {
+            let compile = Process()
+            compile.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
+            compile.arguments = ["-o", fixture.path, "-e", "on mailAccounts()\n\(body)\nend mailAccounts"]
+            try compile.run()
+            compile.waitUntilExit()
+            try expect(compile.terminationStatus == 0, "Compile account fixture")
+            var result: [String]?
+            var failure: Int?
+            Task { @MainActor in
+                do { result = try await MailAutomation.pickerAddresses(scriptURL: fixture) }
+                catch { failure = (error as? MailAutomation.Failure)?.code ?? -1 }
+            }
+            let deadline = Date().addingTimeInterval(5)
+            while result == nil && failure == nil && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            try expect(body.hasPrefix("error") ? failure == -1743 : result == expected, "Background Mail lookup: " + body + " failure " + String(describing: failure))
+        }
+        let saved = AppLanguage.current
+        defer { AppLanguage.current = saved }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let progress = SetupProgress(store: store)
+            let reader = KindleReader(name: "Kindle", address: "device@kindle.com")
+            let sender = "reader@example.com"
+            var menu: AddressMenu?
+            var loads = 0
+            func make(_ address: String) -> KindleSettingsWindow {
+                progress.save(.sender)
+                let c = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+                                             senderAddress: address, closesMail: false)
+                c.loadAccounts = { loads += 1; return [sender] }
+                c.presentSetupSenderMenu = { presented, _, _ in menu = presented }
+                c.beginSetup(progress)
+                return c
+            }
+            let c = make("")
+            defer { c.close() }
+            guard let screen = c.setupScreen, let picker = screen.picker else { throw TestFailure(message: "Missing picker") }
+            let frame = screen.primary.frame
+            let next = localized("Продолжить", "Continue")
+            func check(_ enabled: Bool, _ title: String) throws {
+                try expect(!screen.primary.isHidden && screen.primary.frame == frame &&
+                           screen.primary.isEnabled == enabled && screen.primary.title == title &&
+                           screen.stepLabel.frame.maxX + 16 == frame.minX, "Stable sender button: " + title)
+            }
+            func finishLoad(_ view: SetupScreen) throws {
+                let deadline = Date().addingTimeInterval(2)
+                repeat { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+                while view.picker?.progress.isHidden == false && Date() < deadline
+                try expect(view.picker?.isEnabled == true && view.picker?.progress.isHidden == true, "Account lookup finished")
+            }
+            try check(false, next)
+            if let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                            windowNumber: c.window!.windowNumber, context: nil,
+                                            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                _ = screen.performKeyEquivalent(with: enter)
+            }
+            screen.primary.performClick(nil)
+            screen.advance?()
+            try expect(picker.isEnabled && c.setupScreen === screen && loads == 0, "Disabled action cannot advance or load")
+            c.loadAccounts = { [] }
+            screen.choose?()
+            try expect(!picker.progress.isHidden && picker.chevron.isHidden && !picker.isEnabled &&
+                       picker.progress.frame == picker.chevron.frame && picker.progress.isIndeterminate &&
+                       picker.caption.stringValue == localized("Загружаем адреса…", "Loading addresses…"),
+                       "Progress replaces the chevron while waiting")
+            try check(false, next)
+            screen.advance?()
+            try finishLoad(screen)
+            try check(false, next)
+            guard let emptyMenu = menu, let first = emptyMenu.items.first,
+                  let hint = first.view?.subviews.first as? NSTextField else {
+                throw TestFailure(message: "Missing empty sender row")
+            }
+            try expect(!first.isEnabled && first.action == nil && hint.frame.minX == picker.caption.frame.minX &&
+                       hint.stringValue == localized("Доступных адресов не найдено", "No addresses available") &&
+                       hint.textColor == .secondaryLabelColor && emptyMenu.items.count == 3 &&
+                       emptyMenu.items[1].isSeparatorItem && emptyMenu.items[2].title == AddressMenu.addSenderTitle &&
+                       !picker.chevron.isHidden && picker.progress.isHidden && screen.message.stringValue.isEmpty,
+                       "Empty sender list shows a disabled row and an add command")
+            try expect(MailAutomation.shouldRetryAccounts([], sender: nil, attempts: 1) &&
+                       !MailAutomation.shouldRetryAccounts([], sender: nil, attempts: 2) &&
+                       !MailAutomation.shouldRetryAccounts([sender], sender: nil, attempts: 1) &&
+                       MailAutomation.shouldRetryAccounts([], sender: sender, attempts: 2) &&
+                       !MailAutomation.shouldRetryAccounts([sender.uppercased()], sender: sender, attempts: 2),
+                       "Only one retry for an empty picker, keep waiting for the actual sender when sending")
+            let mailAlert = KindleInterface.mailSetupAlert()
+            try expect(mailAlert.informativeText.hasSuffix(localized(
+                "Почта → Добавить учётную запись…\n\nЗатем вернись в Drop2Read.",
+                "Mail → Add Account…\n\nThen return to Drop2Read.")) &&
+                mailAlert.buttons.map(\.title) == [localized("Открыть «Почту»", "Open Mail"), localized("Отмена", "Cancel")],
+                "Mail setup explains the fallback menu and returning to Drop2Read")
+            var addRequested = false
+            c.openExternalURL = { _ in false }
+            c.explainMailSetup = { addRequested = true; return false }
+            emptyMenu.performActionForItem(at: 2)
+            try expect(addRequested, "Add can be cancelled")
+            try check(false, next)
+            addRequested = false
+            c.explainMailSetup = { addRequested = true; return true }
+            var destinations = [URL]()
+            c.openExternalURL = { url in destinations.append(url); return true }
+            emptyMenu.performActionForItem(at: 2)
+            try expect(addRequested, "Show the Mail instructions even when there are no senders")
+            try expect(destinations.count == 1 && destinations.first?.isFileURL == true &&
+                       destinations.first?.lastPathComponent == "Mail.app", "Empty picker opens Mail directly")
+            try expect(c.mailRefreshLimit == .seconds(10), "Maximum Mail wait")
+            c.mailRefreshInterval = .milliseconds(10)
+            var attempts = 0
+            c.loadAccounts = {
+                attempts += 1
+                return attempts == 1 ? [] : [sender]
+            }
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            try expect(picker.isEnabled && !picker.chevron.isHidden && picker.progress.frame.maxX < picker.chevron.frame.minX,
+                       "Spinner and menu remain available during polling")
+            menu = nil
+            screen.choose?()
+            try expect(menu?.items.map(\.title) == [AddressMenu.addSenderTitle] && !picker.progress.isHidden,
+                       "An empty refresh gives immediate access to Add without declaring the list empty")
+            try expect(!picker.progress.isHidden && picker.caption.stringValue == localized("Загружаем адреса…", "Loading addresses…") &&
+                       screen.message.stringValue.contains(localized("автоматически", "automatically")) &&
+                       screen.message.cell!.cellSize(forBounds: screen.message.bounds).height <= screen.message.bounds.height,
+                       "Keep the loading spinner and visible explanation while waiting for Mail")
+            try finishLoad(screen)
+            let badge = localized("Новый", "New")
+            try expect(attempts == 2 && menu?.items.first?.title == sender && !picker.chevron.isHidden && picker.progress.isHidden &&
+                       screen.message.stringValue.isEmpty && picker.verifiedAddress == nil &&
+                       menu?.items.first?.view?.subviews.contains { ($0 as? NSTextField)?.stringValue == badge } == true,
+                       "Stop immediately on a new address, label it and wait for selection")
+            try check(false, next)
+            menu?.performActionForItem(at: 2)
+            menu = nil
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            screen.choose?()
+            try expect(menu?.items.first?.title == sender, "Show known senders immediately during refresh")
+            addRequested = false
+            c.explainMailSetup = { addRequested = true; return false }
+            menu?.performActionForItem(at: 2)
+            try expect(addRequested && picker.progress.isHidden && screen.message.stringValue.isEmpty,
+                       "Reopen instructions without waiting, stop checking and allow cancellation")
+            c.explainMailSetup = { true }
+            menu?.performActionForItem(at: 2)
+            menu = nil
+            c.mailRefreshLimit = .milliseconds(60)
+            c.loadAccounts = { [sender.uppercased()] }
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            try finishLoad(screen)
+            try check(true, localized("Обновить список", "Refresh list"))
+            try expect(menu == nil && picker.progress.isHidden && screen.message.textColor == .secondaryLabelColor &&
+                       screen.message.stringValue.contains(localized("Проверь, включена", "Check that Mail")) &&
+                       screen.message.cell!.cellSize(forBounds: screen.message.bounds).height <= screen.message.bounds.height,
+                       "Show the account hint only after timeout")
+            guard let accountsLink = screen.internetAccountsLink else { throw TestFailure(message: "Missing accounts link") }
+            try expect(accountsLink.frame.maxX <= picker.frame.maxX && accountsLink.frame.maxY < picker.frame.minY &&
+                       accountsLink.accessibilityRole() == .link &&
+                       screen.hitTest(NSPoint(x: accountsLink.frame.midX, y: accountsLink.frame.midY)) === accountsLink,
+                       "Internet Accounts link fits and is clickable")
+            accountsLink.performClick(nil)
+            try expect(destinations.last?.absoluteString == "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension",
+                       "Open Internet Accounts directly")
+            let missingHint = screen.message.stringValue
+            returnToSetup(c)
+            try expect(!picker.progress.isHidden && screen.internetAccountsLink == nil, "Refresh after returning from Internet Accounts")
+            try finishLoad(screen)
+            try expect(screen.message.stringValue == missingHint && screen.internetAccountsLink != nil, "Restore hint on timeout")
+            returnToSetup(c)
+            try expect(picker.progress.isHidden, "Ordinary focus changes do not restart polling")
+            c.openExternalURL = { _ in false }
+            screen.internetAccountsLink?.performClick(nil)
+            returnToSetup(c)
+            try expect(picker.progress.isHidden && screen.message.stringValue == missingHint, "No refresh when Settings could not open")
+            screen.choose?()
+            try expect(screen.message.stringValue == missingHint, "Opening the list keeps the restart hint")
+            try finishLoad(screen)
+            try expect(screen.message.stringValue == missingHint && menu != nil, "Unchanged list keeps the hint")
+            screen.advance?()
+            try expect(screen.message.stringValue == missingHint, "Keep hint while refreshing")
+            try finishLoad(screen)
+            try check(true, localized("Обновить список", "Refresh list"))
+            try expect(screen.message.stringValue == missingHint, "Manual refresh without a new sender keeps hint")
+            c.loadAccounts = { [sender, "new@example.org"] }
+            screen.advance?()
+            try finishLoad(screen)
+            try expect(menu?.items[1].title == "new@example.org" && menu?.items[1].view?.subviews.contains {
+                ($0 as? NSTextField)?.stringValue == badge
+            } == true && screen.message.stringValue.isEmpty && screen.internetAccountsLink == nil, "Manual refresh marks only new senders")
+            try check(false, next)
+            c.loadAccounts = { throw MailAutomation.Failure(code: -600, details: "offline") }
+            screen.choose?()
+            try finishLoad(screen)
+            try check(true, localized("Повторить", "Retry"))
+            try expect(picker.progress.isHidden && !picker.chevron.isHidden, "Stop animation after failure")
+            c.loadAccounts = { throw MailAutomation.Failure(code: -1743, details: "permission") }
+            screen.advance?()
+            try check(false, next)
+            try finishLoad(screen)
+            try check(true, localized("Автоматизация ↗", "Automation ↗"))
+            var permissionRequested = false
+            c.openExternalURL = { _ in permissionRequested = true; return true }
+            screen.advance?()
+            try expect(permissionRequested, "Permission action available")
+            c.loadAccounts = { [sender] }
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            try finishLoad(screen)
+            try check(false, next)
+            menu?.performActionForItem(at: 0)
+            try check(true, next)
+            try expect(c.setupScreen === screen && picker.verifiedAddress == sender, "Selection waits for Continue")
+            screen.choose?()
+            try check(false, next)
+            try finishLoad(screen)
+            try check(true, next)
+            c.openExternalURL = { _ in true }
+            menu?.performActionForItem(at: 2)
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            try finishLoad(screen)
+            screen.choose?()
+            try finishLoad(screen)
+            screen.advance?()
+            try finishLoad(screen)
+            try expect(c.setupScreen === screen && screen.message.stringValue == missingHint, "Refresh cannot advance with an old selection")
+            menu?.performActionForItem(at: 0)
+            try expect(screen.message.stringValue.isEmpty && screen.internetAccountsLink == nil, "Choosing an existing sender clears the restart hint")
+            try check(true, next)
+            menu?.performActionForItem(at: 2)
+            returnToSetup(c)
+            try finishLoad(screen)
+            guard let retryLink = screen.internetAccountsLink else { throw TestFailure(message: "Missing retry link") }
+            retryLink.performClick(nil)
+            c.mailRefreshLimit = .seconds(1)
+            var settingsChecks = 0
+            c.loadAccounts = {
+                settingsChecks += 1
+                return settingsChecks == 1 ? [sender] : [sender, "extra@example.org"]
+            }
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            try finishLoad(screen)
+            try expect(settingsChecks == 2 && screen.internetAccountsLink == nil && screen.message.stringValue.isEmpty,
+                       "Stop polling when Internet Accounts exposes the new sender")
+            try expect(c.setupScreen === screen && picker.verifiedAddress == sender &&
+                       menu?.items.first?.state == .on && menu?.items[1].state == .off,
+                       "Do not replace an existing sender or advance when another mailbox appears")
+            menu?.performActionForItem(at: 0)
+            c.loadAccounts = { ["other@example.com"] }
+            screen.choose?()
+            try finishLoad(screen)
+            try check(false, next)
+            screen.advance?()
+            try expect(c.setupScreen === screen && picker.isEnabled, "Unavailable saved sender cannot advance")
+            let restored = make(sender)
+            defer { restored.close() }
+            guard let previous = restored.setupScreen else { throw TestFailure(message: "Missing sender review") }
+            try expect(previous.primary.isEnabled, "Saved address can be verified")
+            previous.advance?()
+            try expect(!previous.primary.isHidden && !previous.primary.isEnabled, "Disabled during verification")
+            try finishLoad(previous)
+            try expect(restored.setupScreen?.page == .amazon && loads == 1, "Verified saved sender proceeds")
+        }
+    }
+
+    private static func setupFlow(_ directory: URL) throws {
+        let app = directory.appendingPathComponent("Drop2Read.app")
+        let path = "Contents/PlugIns/KindleFinder.appex/Contents/MacOS/KindleFinder"
+        try expect(KindleSettingsWindow.matchesFinder(app.appendingPathComponent(path), in: app) &&
+                   !KindleSettingsWindow.matchesFinder(directory.appendingPathComponent("Old.app/" + path), in: app) &&
+                   !KindleSettingsWindow.matchesFinder(nil, in: app), "Only the installed extension can unlock Finder setup")
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        let progress = SetupProgress(store: store)
+        let language = AppLanguage.current
+        defer { store.removePersistentDomain(forName: suite); AppLanguage.current = language }
+        for locale in AppLanguage.allCases {
+            store.removePersistentDomain(forName: suite)
+            AppLanguage.current = locale
+            let controller = KindleSettingsWindow(readers: .init(devices: []), senderAddress: "", closesMail: false)
+            var opened = 0
+            controller.manageFinder = { opened += 1 }
+            var readers = KindleReaders(devices: [])
+            controller.onSaveReaders = { readers = $0 }
+            let settingsSize = controller.window?.contentView?.bounds.size
+            let settingsHeader: CGFloat = 121
+            controller.beginSetup(progress)
+            try expect(controller.setupScreen?.page == .kindle, "Setup starts with Kindle")
+            for page in SetupPage.allCases {
+                let screen = SetupScreen(page: page, address: "", sender: "")
+                try expect(screen.bounds.width == settingsSize?.width && screen.subviews.first?.frame.height == settingsHeader, "Stable width and header")
+                let labels = screen.subviews.compactMap { $0 as? NSTextField }
+                guard let header = screen.subviews.first as? HeaderBackground,
+                      let language = screen.subviews.compactMap({ $0 as? LanguagePicker }).first,
+                      let brand = labels.first(where: { $0.stringValue == "Drop2Read" }),
+                      let subtitle = labels.first(where: { $0.stringValue == localized("Мастер настройки", "Setup Wizard") }),
+                      let stepTitle = labels.first(where: { $0.stringValue == page.title })
+                else { throw TestFailure(message: "Missing setup header") }
+                try expect(screen.hitTest(NSPoint(x: 85, y: brand.frame.midY)) === header &&
+                           screen.hitTest(NSPoint(x: 85, y: subtitle.frame.midY)) === (page == .ready ? screen.primary as NSView : header) &&
+                           screen.hitTest(NSPoint(x: language.frame.midX, y: language.frame.midY)) === language,
+                           "Title and subtitle allow dragging, language picker remains clickable")
+                try expect(brand.font == HeaderBackground.brandFont && brand.font?.pointSize == 36 &&
+                           brand.font != NSFont.systemFont(ofSize: 36, weight: .medium) &&
+                           brand.intrinsicContentSize.width <= brand.frame.width &&
+                           brand.intrinsicContentSize.height <= brand.frame.height && subtitle.font?.pointSize == 14 && subtitle.textColor != accent && !subtitle.isSelectable &&
+                           header.frame.contains(brand.frame) && header.frame.contains(subtitle.frame) && subtitle.isHidden == (page == .ready) &&
+                           brand.frame.minY - subtitle.frame.maxY == 3 && header.frame.minY - stepTitle.frame.maxY == (page == .ready ? (locale == .russian ? 37 : 38) : 24),
+                           "Brand and subtitle above step title")
+                try expect(stepTitle.font?.pointSize == 24 && stepTitle.textColor == brand.textColor, "24 pt step heading in brand color")
+                if page == .kindle {
+                    let button = screen.primary
+                    for value in ["", "test@kindle.com", "   "] {
+                        screen.address.stringValue = value
+                        screen.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: screen.address))
+                        if value.contains("@") {
+                            try expect(button.isEnabled && button.fillColor == KindleTheme.current.strong &&
+                                       button.captionColor == .white, "Active button has white text on dark green")
+                        } else {
+                            try expect(!button.isEnabled, "Empty address disables Continue")
+                            for color in [button.fillColor, button.captionColor] {
+                                guard let rgb = color.usingColorSpace(.sRGB) else { throw TestFailure(message: "Missing button color") }
+                                try expect(abs(rgb.redComponent - rgb.greenComponent) < 0.001 &&
+                                           abs(rgb.greenComponent - rgb.blueComponent) < 0.001, "Disabled button stays neutral")
+                            }
+                        }
+                    }
+                }
+                try expect(language.frame.maxX == screen.bounds.width - 28 &&
+                           language.frame.maxY == screen.bounds.height - 43 &&
+                           header.languageFrame == language.frame.offsetBy(dx: 0, dy: -header.frame.minY),
+                           "Language control aligned to brand")
+                let covered = HeaderBackground.sparks.filter { header.languageFrame.contains(NSPoint(x: $0.x, y: 121 - $0.y)) }
+                try expect(covered.count == 1 && covered.first?.x == 431, "Only one star behind language picker")
+                let rows = labels.filter { $0.identifier?.rawValue == "SetupInstruction" }
+                let links = screen.subviews.compactMap { $0 as? NSButton }.filter { $0 !== screen.primary && $0 !== screen.picker && $0 !== screen.copyButton }
+                for link in links {
+                    let style = link.attributedTitle
+                    let color = style.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                    let font = style.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                    try expect(color?.usingColorSpace(.sRGB) == accent.usingColorSpace(.sRGB) &&
+                               font == NSFont.systemFont(ofSize: 14), "Settings link style: \(link.title)")
+                }
+                if page == .amazon {
+                    guard let link = links.first(where: { $0.title == "Personal Document Settings ↗" }),
+                          let prefix = rows.first else { throw TestFailure(message: "Missing inline Amazon link") }
+                    var destination: URL?
+                    screen.open = { destination = $0 }
+                    try expect(link.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) != nil &&
+                               link.attributedTitle.attribute(.underlineStyle, at: link.attributedTitle.length - 1, effectiveRange: nil) == nil,
+                               "Only Amazon link text is underlined")
+                    link.performClick(nil)
+                    try expect(destination == AmazonLinks.amazon && link.frame.minX == prefix.frame.maxX &&
+                               link.frame.maxX <= 460 && link.frame.minY > rows[1].frame.maxY,
+                               "Open Amazon directly from first instruction")
+                    try expect(links.filter { $0.accessibilityRole() == .link }.count == 1,
+                               "Only Personal Document Settings is a link on this step")
+                    let board = NSPasteboard.withUniqueName()
+                    defer { board.releaseGlobally() }
+                    try expect(screen.copyButton?.isEnabled == false, "Cannot copy an empty address")
+                    for email in ["reader.name@example.com", "reader@example.com", "first.last+kindle@example.com",
+                                  String(repeating: "long", count: 15) + "@example.com",
+                                  String(repeating: "w", count: 62) + "@mail.example.com"] {
+                        let amazon = SetupScreen(page: .amazon, address: "device@kindle.com", sender: email)
+                        amazon.copyPasteboard = board
+                        let steps = amazon.subviews.compactMap { $0 as? NSTextField }.filter { $0.identifier?.rawValue == "SetupInstruction" }
+                        guard let copy = amazon.copyButton, steps.count == 3 else { throw TestFailure(message: "Missing sender below instruction") }
+                        let row = steps[1]
+                        let expected = localized("Проверь, есть ли этот электронный адрес в списке Approved Personal Document Email List. \(email)",
+                                                 "Check whether this email address is on the Approved Personal Document Email List. \(email)")
+                        try expect(amazon.outline.superview == nil && amazon.address.superview == nil &&
+                                   row.stringValue.replacingOccurrences(of: "\n", with: "").contains(email) &&
+                                   row.accessibilityLabel()?.replacingOccurrences(of: "\n", with: " ") == expected &&
+                                   copy.frame.maxX <= row.frame.maxX && copy.frame.minY > steps[2].frame.maxY &&
+                                   row.frame.minY <= copy.frame.midY && copy.frame.midY <= row.frame.maxY &&
+                                   steps[2].frame.minY - amazon.primary.frame.maxY == 40 &&
+                                   copy.title.isEmpty && copy.image != nil && copy.accessibilityLabel() == localized("Скопировать адрес", "Copy address"),
+                                   "Complete sender below instruction and copy button without field")
+                        let content = row.attributedStringValue
+                        guard let chip = amazon.subviews.first(where: { $0.identifier?.rawValue == "SenderHighlight" }),
+                              let font = content.attribute(.font, at: (content.string as NSString).range(of: String(email.prefix(4))).location, effectiveRange: nil) as? NSFont else {
+                            throw TestFailure(message: "Missing sender highlight or font")
+                        }
+                        try expect(chip.frame.insetBy(dx: 0, dy: -3).contains(copy.frame) &&
+                                   chip.frame.maxX <= row.frame.maxX && chip.frame.minY > steps[2].frame.maxY &&
+                                   font == NSFont.systemFont(ofSize: 14, weight: .regular) && chip.frame.height >= 26,
+                                   "Shared address and copy highlight retains proportional type")
+                        let displayLines = content.string.components(separatedBy: "\n")
+                        try expect(displayLines.count >= 3 && displayLines[1] == "Approved Personal Document Email List." &&
+                                   displayLines.dropFirst(2).joined() == email && chip.frame.minX == row.frame.minX + 2 &&
+                                   chip.frame.maxY < row.frame.maxY - 36 && chip.frame.maxX <= row.frame.maxX - 2,
+                                   "Sender starts below two normally spaced lines, aligned with the instruction")
+                        let lastPart = displayLines.last! as NSString
+                        let trailing = chip.frame.minX + 9 + lastPart.size(withAttributes: [.font: font]).width
+                        try expect(abs(copy.frame.minX - trailing - 4) < 2 &&
+                                   abs(copy.frame.midY - row.frame.minY - 8.5) < 1 &&
+                                   (displayLines.count > 3 || chip.frame.maxX == copy.frame.maxX + 4) &&
+                                   row.frame.height == CGFloat(19 * displayLines.count - 2 + 8),
+                                   "Compact copy button follows the last line with a single gap above the address")
+                        copy.performClick(nil)
+                        try expect(board.string(forType: .string) == email && copy.accessibilityLabel() == localized("Скопировано", "Copied"),
+                                   "Copy only the complete sender address and confirm")
+                    }
+                }
+                let step = screen.stepLabel
+                let bar = screen.progressBar
+                screen.setStepVisible(false)
+                try expect(screen.primary.alphaValue == 0 && screen.subviews.first?.alphaValue == 1 &&
+                           (bar?.alphaValue ?? 1) == 1, "Keep header while resizing")
+                screen.setStepVisible(true)
+                try expect(screen.primary.alphaValue == 1, "Reveal step after resize")
+                let art = screen.subviews.filter { $0.identifier?.rawValue == "CompletionArt" }
+                try expect(art.count == (page == .ready ? 1 : 0), "Only completion has an illustration")
+                if page == .ready {
+                    try expect(screen.accessibilityLabel() == localized("Настройка завершена", "Setup complete") &&
+                               stepTitle.stringValue == screen.accessibilityLabel() && stepTitle.alignment == .center && stepTitle.frame.midX == screen.bounds.midX &&
+                               stepTitle.frame.minY > art[0].frame.maxY, "Consistent final heading")
+                    try expect(bar == nil && step.superview == nil && step.stringValue.isEmpty, "Completion has no progress indicator")
+                    try expect(rows.isEmpty && labels.contains {
+                        $0.stringValue == localized("Отправь первую книгу", "Send your first book") &&
+                        $0.alignment == .center && $0.frame.midX == screen.bounds.midX &&
+                        $0.frame.maxY < art[0].frame.minY && $0.intrinsicContentSize.width <= $0.frame.width
+                    }, "Completion title without numbered tasks")
+                    try expect(header.frame.contains(screen.primary.frame) &&
+                               screen.primary.frame.maxY < language.frame.minY &&
+                               art.first?.frame.midX == screen.bounds.midX &&
+                               labels.contains { $0.stringValue.contains(localized("файлы", "files")) && $0.stringValue.contains(locale.finderCommand) } &&
+                               !labels.contains { $0.frame.intersects(art[0].frame) } &&
+                               labels.contains { $0.stringValue.contains(locale.finderCommand) && $0.frame.maxY < screen.primary.frame.minY }, "Finder command below header link")
+                    let caption = screen.primary.attributedTitle
+                    try expect(screen.primary.accessibilityRole() == .link && !screen.primary.isBordered, "Borderless final link")
+                    try expect(screen.primary.accessibilityLabel() == screen.primary.title, "Accessible link label")
+                    let attributes = caption.attributes(at: 0, effectiveRange: nil)
+                    try expect(attributes[.font] as? NSFont == NSFont.systemFont(ofSize: 14) &&
+                               (attributes[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) == accent.usingColorSpace(.sRGB) &&
+                               (attributes[.underlineStyle] as? Int) == NSUnderlineStyle.single.rawValue, "Match settings links")
+                    guard let instruction = labels.first(where: { $0.stringValue.contains(locale.finderCommand) }) else {
+                        throw TestFailure(message: "Missing completion instructions")
+                    }
+                    let sentence = localized("Выдели файлы в Finder, нажми на них правой кнопкой мыши и выбери «Отправить в Kindle».",
+                                             "Select the files in Finder, right-click them, and choose “Send to Kindle”.")
+                    let command = (instruction.stringValue as NSString).range(of: locale.finderCommand)
+                    try expect(instruction.stringValue.replacingOccurrences(of: "\n", with: " ") == sentence &&
+                               instruction.attributedStringValue.attribute(.font, at: command.location, effectiveRange: nil) as? NSFont == .systemFont(ofSize: 14, weight: .semibold),
+                               "One sentence with the Finder command emphasized")
+                    try expect(instruction.cell!.cellSize(forBounds: instruction.bounds).height <= instruction.frame.height &&
+                               instruction.frame.minY - DonationFooter.height == (locale == .russian ? 37 : 36) &&
+                               stepTitle.frame.minY - art[0].frame.maxY == 26, "Compact final layout without clipping")
+                    try expect(links.isEmpty && screen.primary.title == localized("Открыть настройки", "Open settings") &&
+                               caption.size().width + 4 <= screen.primary.frame.width && screen.primary.frame.midY == subtitle.frame.midY &&
+                               screen.primary.frame.minX == subtitle.frame.minX && screen.primary.frame.maxX < language.frame.minX,
+                               "One underlined Settings link in the header, aligned in both languages")
+                    var action = false
+                    screen.advance = { action = true }
+                    screen.primary.performClick(nil)
+                    try expect(action, "Finish invokes primary action")
+                    continue
+                }
+                try expect(screen.primary.accessibilityRole() != .link, "Numbered steps keep primary buttons")
+                let index = page.rawValue + 1
+                try expect(step.stringValue == localized("Шаг \(index) из 4", "Step \(index) of 4") &&
+                           abs(step.frame.midY - screen.primary.frame.midY) <= 0.5, "Localized step counter")
+                if page == .sender {
+                    let empty = SetupScreen(page: .kindle, address: "", sender: "")
+                    try expect(!screen.primary.isHidden && !screen.primary.isEnabled &&
+                               screen.primary.fillColor.usingColorSpace(.sRGB) == empty.primary.fillColor.usingColorSpace(.sRGB) &&
+                               screen.primary.captionColor.usingColorSpace(.sRGB) == empty.primary.captionColor.usingColorSpace(.sRGB),
+                               "Visible disabled Continue matches first step")
+                }
+                try expect(step.frame.maxX + 16 == screen.primary.frame.minX && links.allSatisfy { !$0.frame.intersects(step.frame) }, "Step beside primary")
+                guard let bar else { throw TestFailure(message: "Missing progress") }
+                try expect(bar.count == 4 && bar.frame.minX == 28 && bar.frame.maxX == 460 &&
+                           bar.progress == CGFloat(index), "Four segments matching current step")
+                try expect(header.frame.minY - bar.frame.minY == 74 &&
+                           bar.segmentColor(at: index - 1).usingColorSpace(.sRGB) == accent.usingColorSpace(.sRGB) &&
+                           (0..<(index - 1)).allSatisfy { bar.segmentColor(at: $0) == KindleTheme.current.swatch },
+                           "Raised progress bar with light completed segments")
+                let from: CGFloat = index == 1 ? 2 : CGFloat(index - 1)
+                bar.transition(from: from, reduceMotion: false)
+                try expect(bar.progress == from, "No flash of the destination")
+                bar.update(elapsed: 0.18)
+                try expect(bar.progress == (from + CGFloat(index)) / 2, "Smooth forward and reverse fill")
+                let fading = bar.segmentColor(at: Int(min(from, CGFloat(index))) - 1).usingColorSpace(.sRGB)
+                try expect(fading != accent.usingColorSpace(.sRGB) && fading != KindleTheme.current.swatch.usingColorSpace(.sRGB),
+                           "Completed color interpolates in both directions")
+                bar.update(elapsed: 0.36)
+                try expect(bar.progress == CGFloat(index), "Reach destination")
+                bar.transition(from: from, reduceMotion: true)
+                try expect(bar.progress == CGFloat(index), "Respect reduced motion")
+                guard let title = labels.first(where: { $0.stringValue == page.title }),
+                      let last = rows.last else { throw TestFailure(message: "Missing setup labels") }
+                if locale == .russian && page == .kindle {
+                    try expect(title.stringValue == "Введи адрес своего Kindle" &&
+                               rows.first?.stringValue == "На Kindle открой Все настройки → Ваша учётная запись." &&
+                               last.stringValue == "В разделе «Адрес электронной почты Kindle» найди\nадрес с окончанием @kindle.com и введи его ниже." &&
+                               rows[0].frame.height <= 20 && last.frame.height <= 40,
+                               "Путь Kindle помещается в одну строку, пояснение — в две")
+                }
+                if page == .kindle {
+                    try expect(last.stringValue.contains(localized("Адрес электронной почты Kindle", "Send to Kindle Email")),
+                               "Kindle email section on step one")
+                }
+                let notices = screen.subviews.filter { $0.identifier?.rawValue == "AmazonNotice" }
+                var instructions = rows.map { $0.frame }
+                if page == .amazon {
+                    guard notices.count == 1, let notice = notices.first, rows.count == 3,
+                          let advice = notice.subviews.compactMap({ $0 as? NSTextField }).first else {
+                        throw TestFailure(message: "Expected one Amazon notice and three numbered rows")
+                    }
+                    try expect(notice.subviews.count == 1 && advice.frame.minX == 10 &&
+                               advice.frame.maxX == notice.bounds.maxX - 10, "Full-width hint with no icon column")
+                    guard let panel = notice.bitmapImageRepForCachingDisplay(in: notice.bounds) else {
+                        throw TestFailure(message: "Missing Amazon hint image")
+                    }
+                    notice.cacheDisplay(in: notice.bounds, to: panel)
+                    let sage = KindleTheme.current.panelBackground.usingColorSpace(.sRGB)!
+                    guard let fill = panel.colorAt(x: panel.pixelsWide / 2, y: 4)?.usingColorSpace(.sRGB) else {
+                        throw TestFailure(message: "Missing Amazon hint background")
+                    }
+                    try expect(abs(fill.redComponent - sage.redComponent) < 0.01 &&
+                               abs(fill.greenComponent - sage.greenComponent) < 0.01 &&
+                               abs(fill.blueComponent - sage.blueComponent) < 0.01, "Guide and Amazon hint share a background")
+                    let needed = advice.cell!.cellSize(forBounds: advice.bounds).height
+                    let expectedHint = localized(
+                        "Раздел также можно открыть вручную: Manage Your Content and Devices → Preferences. Если страница пустая, открой ссылку, указанную рядом с почтой Kindle на читалке (шаг 1).",
+                        "You can also open this section manually: Manage Your Content and Devices → Preferences. If the page is blank, open the link shown next to your Kindle email on the device (step 1).")
+                    let hint = advice.attributedStringValue
+                    let lines = hint.string.components(separatedBy: "\n")
+                    var fullSize = true
+                    hint.enumerateAttribute(.font, in: NSRange(location: 0, length: hint.length)) { font, _, _ in
+                        if (font as? NSFont)?.pointSize != 14 { fullSize = false }
+                    }
+                    var uniformSpacing = true
+                    hint.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: hint.length)) { value, _, _ in
+                        let style = value as? NSParagraphStyle
+                        if style?.lineSpacing != 2 || style?.paragraphSpacing != 0 || style?.paragraphSpacingBefore != 0 {
+                            uniformSpacing = false
+                        }
+                    }
+                    try expect(lines.joined(separator: " ") == expectedHint && fullSize && uniformSpacing &&
+                               notice.frame.height == 96 && advice.frame.minY == 11 && notice.bounds.maxY - advice.frame.maxY == 9 &&
+                               advice.bounds.height - needed <= 3 &&
+                               lines.count == 4 && lines[0].hasSuffix(":") && lines[1] == "Manage Your Content and Devices → Preferences." &&
+                               !notice.subviews.contains { $0 is NSButton } &&
+                               needed > 70 && needed <= advice.bounds.height &&
+                               notice.frame.minX == rows[1].frame.minX + 2 && notice.frame.maxX == rows[1].frame.maxX - 2 &&
+                               notice.frame.maxX == screen.primary.frame.maxX &&
+                               rows[1].stringValue.contains("Approved Personal Document Email List") &&
+                               rows[2].stringValue.replacingOccurrences(of: "\n", with: " ") == localized(
+                                   "Если нет, нажми Add a new e-mail address, вставь адрес и нажми Add Address.",
+                                   "If not, click Add a new e-mail address, paste the address and click Add Address."), "Region notice before address checks")
+                    let pathIndex = (hint.string as NSString).range(of: lines[1]).location
+                    let point = NSPoint(x: advice.frame.midX, y: advice.frame.midY)
+                    try expect(!advice.isEditable && !advice.isSelectable && !advice.acceptsFirstResponder &&
+                               advice.hitTest(point) == nil && notice.hitTest(point) !== advice,
+                               "Amazon advice must never start field editing")
+                    let original = NSAttributedString(attributedString: hint)
+                    advice.performClick(nil)
+                    try expect(advice.attributedStringValue.isEqual(to: original) &&
+                               hint.attribute(.font, at: pathIndex, effectiveRange: nil) as? NSFont == .systemFont(ofSize: 14, weight: .medium) &&
+                               hint.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == .systemFont(ofSize: 14),
+                               "Only the Amazon path keeps its emphasis after a click")
+                    instructions.insert(notice.frame, at: 1)
+                } else {
+                    try expect(notices.isEmpty, "Amazon notice only on approval step")
+                }
+                let top = rows[0].frame.maxY + 2
+                try expect(screen.bounds.height - top == settingsHeader + 108 && bar.frame.maxY < title.frame.minY && top < bar.frame.minY, "Progress between heading and instructions")
+                try expect(zip(instructions, instructions.dropFirst()).allSatisfy { $0.minY - $1.maxY == 16 },
+                           "16 pt between rows, including the notice between items 1 and 2")
+                try expect(screen.primary.frame.minY == 28 && links.allSatisfy { $0.frame.minY >= 28 }, "Bottom action margin")
+                let emphasized = page.instructions.flatMap { line in
+                    line.components(separatedBy: "*").enumerated().compactMap { $0.offset % 2 == 1 ? $0.element : nil }
+                }
+                let targets: [String]
+                switch page {
+                case .kindle: targets = [localized("Все настройки", "All Settings"), localized("Ваша учётная запись", "Your Account")]
+                case .sender:
+                    targets = [localized("Добавить адрес отправителя", "Add Sender Address")]
+                    try expect(targets == [AddressMenu.addSenderTitle], "Instruction matches sender picker")
+                case .amazon: targets = ["Personal Document Settings", "Add a new e-mail address", "Add Address"]
+                case .finder: targets = [localized("«Объекты входа и расширения»", "Login Items & Extensions"), "Drop2Read"]
+                case .ready: targets = []
+                }
+                try expect(emphasized == targets, "Only actionable controls receive emphasis")
+                for row in rows {
+                    let font = row.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                    try expect(font?.pointSize == 14, "Instruction font size")
+                    let before = row.attributedStringValue.copy() as! NSAttributedString
+                    let point = NSPoint(x: row.frame.midX, y: row.frame.midY)
+                    try expect(!row.isEditable && !row.isSelectable && row.hitTest(point) == nil && !row.acceptsFirstResponder, "Instructions do not take focus")
+                    row.performClick(nil)
+                    try expect(before.isEqual(to: row.attributedStringValue), "Instruction styles survive clicks")
+                }
+                if page == .sender || page == .kindle {
+                    let border = screen.outline
+                    try expect(border.borderColor.usingColorSpace(.sRGB) == KindleTheme.current.controlOutline.usingColorSpace(.sRGB) && border.frame.height == 34 && border.cornerRadius == 6 && border.borderWidth == 1, "Match settings border")
+                    try expect(last.frame.minY >= border.frame.maxY + 10, "Room for field")
+                    if page == .kindle {
+                        try expect(screen.message.frame.minY > screen.primary.frame.maxY && screen.message.frame.maxY < border.frame.minY &&
+                                   border.frame.minY - screen.primary.frame.maxY == 48, "Kindle feedback below the field")
+                    }
+                    screen.updateBorder(menuOpen: true)
+                    try expect(border.borderWidth == 1.5, "Focus border")
+                    screen.updateBorder()
+                    try expect(border.borderWidth == 1, "Restore field border")
+                }
+                if page == .sender {
+                    guard let pick = screen.picker else { throw TestFailure(message: "No sender picker") }
+                    let long = SetupSenderPicker(sender: String(repeating: "long", count: 20) + "@example.com", frame: screen.outline.frame)
+                    long.setLoading(true)
+                    long.setLoading(false)
+                    try expect(long.isEnabled && long.caption.stringValue == long.title && long.title.contains("@example.com"), "Restore sender after loading")
+                    try expect(pick.frame.width == AddressMenu.fieldWidth && pick.chevron.image != nil &&
+                        pick.chevron.frame == long.chevron.frame && long.caption.frame.maxX < long.chevron.frame.minX &&
+                        long.caption.lineBreakMode == .byTruncatingMiddle, "Fixed trailing sender chevron")
+                    try expect(screen.message.superview === screen && screen.message.stringValue.isEmpty &&
+                               pick.frame.maxY + 40 == last.frame.minY && pick.frame.minY - screen.primary.frame.maxY == 64 &&
+                               screen.message.frame.maxY < pick.frame.minY && screen.message.frame.minY > screen.primary.frame.maxY,
+                               "No sender notice or leftover space, feedback below picker")
+                    screen.showMailPermission()
+                    try expect(!screen.message.stringValue.isEmpty && screen.permissionDenied &&
+                               screen.message.cell!.cellSize(forBounds: screen.message.bounds).height <= screen.message.bounds.height,
+                               "Mail permission feedback fits below field")
+                    let choice = localized("Выбери, с какой почты отправлять книги на Kindle.", "Choose an address to send books to your Kindle.")
+                    try expect(rows.first?.stringValue.contains(choice) == false && rows.last?.stringValue.hasPrefix(choice) == true,
+                               "Separate loading addresses from choosing a sender")
+                    let loadingText = localized("Нажми на поле ниже и разреши Drop2Read управлять «Почтой». Приложение автоматически загрузит из неё адреса отправителей.",
+                                                "Click the field below and allow Drop2Read to control Mail. Addresses will load automatically.")
+                    try expect(rows.first?.stringValue == loadingText, "Mail permission and automatic loading in the first instruction")
+                    if locale == .russian {
+                        try expect(rows.last?.stringValue == choice + "\nЕсли нужной нет в списке, нажми\n\(AddressMenu.addSenderTitle).", "Missing sender instructions")
+                    }
+                }
+                try expect(rows.count == page.instructions.count && title.intrinsicContentSize.width <= title.frame.width + 1, "Setup heading and steps")
+                try expect(rows.allSatisfy { !$0.stringValue.contains("*") && $0.frame.height <= 69 && screen.bounds.contains($0.frame) }, "Setup text fits: \(page)")
+                try expect(zip(rows, rows.dropFirst()).allSatisfy { $0.0.frame.minY > $0.1.frame.maxY }, "Separate instructions")
+                let actions = screen.subviews.compactMap { $0 as? NSControl }.filter {
+                    !$0.isHidden && $0 !== title && $0 !== screen.copyButton && !($0 is LanguagePicker) &&
+                    $0.identifier?.rawValue != "SetupInstruction" &&
+                    (($0 is NSButton) || $0 === screen.address || $0 === screen.message || $0.toolTip != nil)
+                }
+                try expect(screen.bounds.contains(screen.primary.frame) && actions.allSatisfy { $0 === screen.finderSettingsLink || $0.identifier?.rawValue == "AmazonSettingsLink" || last.frame.minY >= $0.frame.maxY }, "No action overlap: \(page)")
+            }
+            let initialFrame = controller.window!.frame
+            try expect(initialFrame.height < settingsSize!.height, "Compact first step")
+            controller.setupScreen?.address.stringValue = "bad"
+            controller.setupScreen?.advance?()
+            try expect(controller.setupScreen?.page == .kindle && readers.devices.isEmpty, "Reject invalid address")
+            controller.setupScreen?.address.stringValue = "reader@kindle.com"
+            controller.setupScreen?.advance?()
+            try expect(controller.setupScreen?.page == .sender, "Sender next")
+            try expect(controller.window!.frame.maxY == initialFrame.maxY && controller.window!.frame.width == initialFrame.width, "Keep top edge and width")
+            if locale == .russian {
+                try expect(controller.window!.frame.height > initialFrame.height, "Fit longer sender instructions")
+            }
+            controller.loadAccounts = { [] }
+            controller.setupScreen?.choose?()
+            let loading = localized("Загружаем адреса…", "Loading addresses…")
+            try expect(controller.setupScreen?.picker?.caption.stringValue == loading &&
+                       controller.setupScreen?.message.stringValue == "", "Loading only inside sender field")
+            controller.setupScreen?.back?()
+            controller.loadAccounts = nil
+            let badges = controller.setupScreen!.subviews.filter { $0.identifier?.rawValue == "SetupInstructionBadge" }
+            try expect(badges.count == 2, "Restore both number badges after navigating back")
+            for badge in badges {
+                guard let image = badge.bitmapImageRepForCachingDisplay(in: badge.bounds) else {
+                    throw TestFailure(message: "Missing badge image")
+                }
+                badge.cacheDisplay(in: badge.bounds, to: image)
+                let fill = image.colorAt(x: image.pixelsWide / 6, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+                let corner = image.colorAt(x: 0, y: 0)
+                guard let fill else { throw TestFailure(message: "Missing badge fill") }
+                try expect(fill.alphaComponent > 0.95 && (corner?.alphaComponent ?? 1) < 0.05 &&
+                           abs(fill.redComponent - 240/255) < 0.02 &&
+                           abs(fill.redComponent - fill.greenComponent) < 0.005 &&
+                           abs(fill.blueComponent - fill.greenComponent) < 0.005, "Neutral round badges survive step changes")
+                var graphite = false
+                for x in 0..<image.pixelsWide {
+                    for y in 0..<image.pixelsHigh {
+                        guard let ink = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                              ink.alphaComponent > 0.95, ink.redComponent < 0.4 else { continue }
+                        try expect(abs(ink.greenComponent - ink.redComponent) < 0.02 &&
+                                   abs(ink.blueComponent - ink.redComponent) < 0.02, "Digits have no green tint")
+                        graphite = true
+                    }
+                }
+                try expect(graphite, "Visible graphite digits")
+            }
+            try expect(controller.window!.frame == initialFrame, "Restore first step frame")
+            try expect(controller.setupScreen?.address.stringValue == "reader@kindle.com", "Back preserves Kindle")
+            controller.setupScreen?.advance?()
+            controller.setupSender("sender@example.com")
+            try expect(controller.setupScreen?.page == .sender &&
+                       controller.setupScreen?.picker?.caption.stringValue == "sender@example.com" &&
+                       controller.setupScreen?.message.stringValue == "" &&
+                       controller.setupScreen?.primary.isHidden == false &&
+                       progress.start(reader: readers.defaultReader, sender: "sender@example.com") == .sender,
+                       "Sender selection waits for explicit Continue")
+            controller.setupScreen?.primary.performClick(nil)
+            try expect(controller.setupScreen?.page == .amazon && !progress.finished, "Manual confirmation required")
+            try expect(progress.start(reader: readers.defaultReader, sender: "sender@example.com") == .amazon, "Resume after relaunch")
+            controller.setupScreen?.advance?()
+            try checkFinderInstructions(controller, opened: false)
+            let disabledFill = controller.setupScreen!.primary.fillColor
+            controller.setupScreen?.primary.performClick(nil)
+            controller.setupScreen?.advance?()
+            controller.refreshFinderStatus()
+            try expect(opened == 0 && controller.setupScreen?.primary.isEnabled == false && !progress.finished,
+                       "Disabled Continue and unsolicited activation do nothing")
+            controller.setupScreen?.finderSettingsLink?.performClick(nil)
+            controller.refreshFinderStatus()
+            returnToSetup(controller)
+            try expect(opened == 1 && controller.setupScreen?.primary.isEnabled == false, "Retry after unsuccessful open")
+            try checkFinderInstructions(controller, opened: false)
+            controller.setupScreen?.finderSettingsLink?.performClick(nil)
+            returnToSetup(controller)
+            controller.setupScreen?.advance?()
+            try checkFinderInstructions(controller, opened: false)
+            controller.finderEnabled = { true }
+            let start = ContinuousClock.now
+            controller.refreshFinderStatus(now: start)
+            try checkFinderInstructions(controller, opened: false)
+            try expect(controller.setupScreen?.message.stringValue == "", "Allow Finder to start")
+            controller.refreshFinderStatus(now: start + .seconds(3))
+            try expect(controller.setupScreen?.message.stringValue == localized("Перезапусти Finder и вернись сюда.", "Relaunch Finder and return here."), "Restart hint")
+            controller.setupScreen?.advance?()
+            try checkFinderInstructions(controller, opened: false)
+            controller.finderRunning = { true }
+            controller.refreshFinderStatus()
+            try expect(controller.setupScreen?.message.stringValue == "", "Clear hint after startup")
+            controller.finderRunning = { false }
+            controller.setupScreen?.advance?()
+            try checkFinderInstructions(controller, opened: false)
+            controller.finderRunning = { true }
+            controller.refreshFinderStatus()
+            try expect(opened == 2 && controller.setupScreen?.primary.isEnabled == true &&
+                       controller.setupScreen?.primary.fillColor != disabledFill && !progress.finished,
+                       "Enabled extension allows Continue")
+            controller.finderEnabled = { false }
+            controller.setupScreen?.advance?()
+            try checkFinderInstructions(controller, opened: false)
+            try expect(!progress.finished, "Recheck approval on click")
+            controller.finderEnabled = { true }
+            returnToSetup(controller)
+            try checkFinderInstructions(controller, opened: true)
+            controller.setupScreen?.primary.performClick(nil)
+            try expect(opened == 2 && controller.setupScreen?.page == .ready && progress.finished,
+                       "Continue finishes setup without opening settings")
+            controller.setupScreen?.finish?()
+            try expect(controller.window?.contentView?.bounds.size == settingsSize && controller.window!.frame.maxY == initialFrame.maxY, "Restore settings dimensions")
+            try expect(controller.setupScreen == nil && !(controller.window?.contentView is SetupScreen), "Clean settings after setup")
+            controller.restartSetup(NSMenuItem())
+            try expect(controller.setupScreen?.page == .kindle && progress.finished, "Review starts without resetting progress")
+            controller.setupScreen?.advance?()
+            controller.setupSender("sender@example.com")
+            try expect(controller.setupScreen?.page == .sender && controller.setupScreen?.primary.isHidden == false,
+                       "Review waits for explicit Continue")
+            controller.setupScreen?.primary.performClick(nil)
+            try expect(controller.setupScreen?.page == .amazon, "Review includes previously approved pair")
+            controller.setupScreen?.back?()
+            controller.setupSender("other@example.com")
+            controller.setupScreen?.primary.performClick(nil)
+            try expect(controller.setupScreen?.page == .amazon &&
+                       controller.setupScreen?.subviews.compactMap({ $0 as? NSTextField }).contains(where: {
+                           $0.stringValue.contains("other@example.com")
+                       }) == true, "Approve changed sender")
+            var queue = SendQueue()
+            let book = try makeFile(directory, name: "pending-" + locale.rawValue + ".epub")
+            _ = queue.enqueue(.init(urls: [book]), readers: readers)
+            var sent = false
+            controller.onResume = { _,_,_ in sent = true }
+            controller.pause(queue.first!)
+            controller.finderEnabled = { false }
+            controller.setupScreen?.advance?()
+            try expect(controller.setupScreen?.page == .finder && !sent, "Pending selection must not skip manual Finder review")
+            try checkFinderInstructions(controller, opened: false)
+            controller.setupScreen?.finderSettingsLink?.performClick(nil)
+            controller.finderEnabled = { true }
+            controller.refreshFinderStatus()
+            returnToSetup(controller)
+            try checkFinderInstructions(controller, opened: true)
+            try expect(!sent && opened == 3, "Replay waits for extension approval")
+            controller.setupScreen?.primary.performClick(nil)
+            try expect(controller.setupScreen == nil && !controller.isReplayingSetup && controller.waiting?.selection.urls == [book] && !sent, "Skip extra page for pending books, require explicit send")
+        }
+    }
+
+    private static func checkFinderInstructions(_ controller: KindleSettingsWindow, opened: Bool) throws {
+        guard let screen = controller.setupScreen, screen.page == .finder else {
+            throw TestFailure(message: "Expected Finder step")
+        }
+        let visible = screen.subviews.filter { !$0.isHidden }
+        let rows = visible.compactMap { $0 as? NSTextField }.filter { $0.identifier?.rawValue == "SetupInstruction" }
+        let badges = visible.filter { $0.identifier?.rawValue == "SetupInstructionBadge" }
+        let title = localized("Продолжить", "Continue")
+        guard let first = rows.first, let link = screen.finderSettingsLink else {
+            throw TestFailure(message: "Missing Finder instructions or settings link")
+        }
+        try expect(screen.primary.title == title && rows.count == 2 && badges.count == rows.count &&
+                   !link.isHidden && link.isEnabled && screen.primary.isEnabled == opened &&
+                   link.action != screen.primary.action && link.target === screen.primary.target &&
+                   rows.allSatisfy { $0.cell!.cellSize(forBounds: $0.bounds).height <= $0.bounds.height + 1 },
+                   "Visible Finder button, emphasis, numbering and layout")
+        let caption = link.attributedTitle
+        let expected = localized("Открой раздел «Объекты входа и расширения» ↗ в Системных настройках.",
+                                 "Open Login Items & Extensions ↗ in System Settings.")
+        let visibleText = first.stringValue.replacingOccurrences(of: "\n", with: link.title + " ")
+        let prefix = first.stringValue.components(separatedBy: "\n")[0]
+        let normal = first.attributedStringValue.attributes(at: 0, effectiveRange: nil)
+        let end = first.attributedStringValue.attributes(at: first.attributedStringValue.length - 1, effectiveRange: nil)
+        let other = rows[1].attributedStringValue.attributes(at: 0, effectiveRange: nil)
+        try expect(first.attributedStringValue.length > (prefix as NSString).length &&
+                   normal[.font] as? NSFont == end[.font] as? NSFont &&
+                   (normal[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) == (other[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) &&
+                   (end[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) == (other[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB),
+                   "Both lines use regular text in the same color as the second instruction")
+        let point = NSPoint(x: link.frame.midX, y: link.frame.midY)
+        try expect(visibleText == expected &&
+                   screen.hitTest(point) === link &&
+                   link.title == localized("«Объекты входа и расширения» ↗", "Login Items & Extensions ↗") &&
+                   link.accessibilityRole() == .link && link.frame.minX > first.frame.minX && link.frame.midY > first.frame.maxY - 16 &&
+                   link.frame.maxX <= 460 && link.frame.minY > rows[1].frame.maxY &&
+                   caption.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == NSUnderlineStyle.single.rawValue &&
+                   caption.attribute(.underlineStyle, at: caption.length - 1, effectiveRange: nil) == nil &&
+                   (caption.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.usingColorSpace(.sRGB) == accent.usingColorSpace(.sRGB) &&
+                   !first.acceptsFirstResponder &&
+                   rows[1].stringValue == localized("Включи Drop2Read и вернись сюда.",
+                                                  "Turn on Drop2Read and return here."),
+                   "All manual actions stay visible before and after opening settings")
+    }
+
+    private static func returnToSetup(_ controller: KindleSettingsWindow) {
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+    }
+
+    private static let interfaceThemes: [KindleTheme] = KindleTheme.selectionEnabled ? KindleTheme.allCases : [.matcha]
+
     static func main() throws {
         NSApplication.shared.appearance = NSAppearance(named: .aqua)
         let cases: [(String, (URL) throws -> Void)] = [
+            ("Онбординг RU/EN, прогресс и повторная настройка", setupFlow),
+            ("Выбор отправителя и доступность кнопки Продолжить RU/EN", senderContinue),
+            ("Автофокус и смена языка без скачков", setupLanguageAndFocus),
+            ("Высота настроек после возобновления мастера на Amazon", settingsAfterSetup),
+            ("Переход с финала без смещения шапки", settingsRevealLayout),
+            ("Все шаги при ручном повторе, фокус Finder и выход", manualSetupReview),
+            ("Рамки полей после анимации шага", setupFieldBorders),
+            ("Подтверждение и отмена отложенной отправки", onboarding),
             ("Смена оформления, серые значки и центровка языков", systemAppearance),
             ("Сообщения о сбоях и частичной отправке RU/EN", sendNotices),
             ("Повторная проверка после выбора в Finder", recheckAfterFinder),
@@ -65,13 +977,13 @@ struct KindleTests {
             ("Скользящий лимит истории по файлам и чтение старого архива", historyFileLimit),
             ("Совместимость группировки старых записей", groupedHistory),
             ("Порядок файлов, повторы и обновление статуса письма", historyFileOrder),
-            ("Системный фон подсказок во всех темах", systemHelpBackground),
+            ("Системный фон подсказок в активном оформлении", systemHelpBackground),
             ("Проверка расположена под полем отправителя", settingsLayout),
             ("Матча при любом прежнем выборе без перезаписи настроек", matchaOnly),
             ("Смена языка сохраняет активное окно", languageWindowFocus),
             ("Смена языка, сохранение, черновик и Finder", languageAndFinder),
             ("Центрирование адресов при просмотре и редактировании", addressAlignment),
-            ("Искра в центре экрана во всех темах и на панели Finder", sparkIcon),
+            ("Искра в центре экрана в активном оформлении и на панели Finder", sparkIcon),
             ("Пять искр и отсутствие переключателя шапки на двух языках", headerIconLayout),
             ("Инструкция открывается из настроек на двух ширинах", guideDialog),
             ("Подключение отправителя и ошибки под адресными полями", senderConnectionFeedback),
@@ -79,8 +991,8 @@ struct KindleTests {
             ("Удаление адреса Kindle из выпадающего списка", kindleAddressRemoval),
             ("Окно настроек поднимается при повторном открытии", settingsPresentation),
             ("Цвет и положение бегунка в обоих состояниях", toggleColors),
-            ("Цвет сегмента, ссылки и бегунка во всех темах", themeAccentColors),
-            ("Ссылка внутри фразы в двух локализациях", inlineDonationLink),
+            ("Цвет сегмента, ссылки и бегунка в активном оформлении", themeAccentColors),
+            ("Ссылка под текстом в двух локализациях", donationLinkLayout),
             ("Автосохранение настроек без закрытия окна", settingsAutosave),
             ("Выбор сохранённого адреса Kindle и добавление нового", readerList),
             ("Прокрутка адресов Kindle и кнопка «Добавить адрес Kindle»", readerListLayout),
@@ -133,11 +1045,349 @@ struct KindleTests {
             defaults.set(value, forKey: "KindleTheme")
             for _ in 0..<2 {
                 let active = KindleTheme.load(from: defaults)
-                try expect(active == .matcha && active.icon.isValid, "После запуска нужна Матча")
+                try expect(active == .matcha, "После запуска нужна Матча")
                 active.save(to: defaults)
                 try expect(defaults.string(forKey: "KindleTheme") == value, "Потерян прежний выбор темы")
             }
         }
+    }
+
+    private static func setupFieldBorders(_ directory: URL) throws {
+        let window = NSWindow(contentRect: KindleSettingsWindow.Layout.bounds, styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.appearance = NSAppearance(named: .aqua)
+        window.orderFrontRegardless()
+        defer { window.close() }
+        for page in [SetupPage.sender, .kindle] {
+            let screen = SetupScreen(page: page, address: "reader@kindle.com", sender: "test@example.com")
+            window.contentView = nil
+            window.setContentSize(screen.frame.size)
+            screen.setStepVisible(false)
+            window.contentView = screen
+            screen.setStepVisible(true, animated: true)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            // Sample the rendered field before a focus change or redraw can mask the bug.
+            let rect = screen.outline.frame
+            guard let image = screen.bitmapImageRepForCachingDisplay(in: rect) else {
+                throw TestFailure(message: "No field image")
+            }
+            screen.cacheDisplay(in: rect, to: image)
+            for y in [0, image.pixelsHigh - 1] {
+                guard let edge = image.colorAt(x: image.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else {
+                    throw TestFailure(message: "Missing border pixels")
+                }
+                try expect(edge.alphaComponent > 0.9 && edge.greenComponent < 0.9 &&
+                           edge.greenComponent > edge.redComponent, "Visible field border after fade: \(page)")
+            }
+        }
+    }
+
+    private static func manualSetupReview(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { AppLanguage.current = saved; store.removePersistentDomain(forName: suite) }
+        let progress = SetupProgress(store: store)
+        let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+        let sender = "sender@example.com"
+        let pair = SetupChecks.pair(sender: sender, recipient: reader.address)
+        progress.approve(pair)
+        progress.save(.ready)
+        var opened = 0
+        var writes = 0
+        func make(_ previous: KindleSettingsWindow? = nil) -> KindleSettingsWindow {
+            let c = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+                                         senderAddress: sender, closesMail: true, replacing: previous)
+            c.manageFinder = { opened += 1 }
+            if let previous { c.finderEnabled = previous.finderEnabled; c.finderRunning = previous.finderRunning }
+            c.onSaveReaders = { _ in writes += 1 }
+            c.onSaveSender = { _ in writes += 1 }
+            c.beginSetup(progress, replacing: previous)
+            return c
+        }
+        let app = NSApplication.shared
+        let previousMenu = app.mainMenu
+        defer { app.mainMenu = previousMenu }
+        for locale in AppLanguage.allCases {
+            AppLanguage.current = locale
+            installMainMenu(in: app)
+            let minimize = app.mainMenu?.items.last?.submenu?.items.first
+            try expect(minimize?.action == #selector(NSWindow.performMiniaturize(_:)) && minimize?.keyEquivalent == "m",
+                       "Cmd-M minimizes the window")
+            let command = app.mainMenu?.items.first?.submenu?.items.first
+            try expect(command?.title == localized("Открыть мастер настройки…", "Open Setup Wizard…") &&
+                       command?.action == #selector(KindleSettingsWindow.restartSetup(_:)), "Setup menu title and action")
+        }
+        AppLanguage.current = saved
+        func hasTitle(_ controller: KindleSettingsWindow, _ title: String) -> Bool {
+            controller.setupScreen?.subviews.contains { ($0 as? NSTextField)?.stringValue == title } == true
+        }
+        let initial = make()
+        try expect(initial.setupScreen == nil, "Ordinary launch opens settings")
+        initial.restartSetup(NSMenuItem())
+        try expect(initial.setupScreen?.address.stringValue == reader.address, "Reuse Kindle")
+        initial.setupScreen?.advance?()
+        try expect(initial.setupScreen?.picker?.caption.stringValue == sender, "Reuse sender")
+        initial.setupSender(sender)
+        initial.setupScreen?.advance?()
+        try expect(initial.setupScreen?.page == .amazon && progress.approved(pair), "Do not forget approval")
+        AppLanguage.current = .english
+        let english = make(initial)
+        try expect(english.setupScreen?.page == .amazon &&
+                   english.setupScreen?.subviews.compactMap({ $0 as? NSTextField }).contains(where: {
+                       $0.stringValue.contains(sender)
+                   }) == true, "Keep Amazon sender on language change")
+        english.setupScreen?.advance?()
+        english.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        try checkFinderInstructions(english, opened: false)
+        try expect(opened == 0 && hasTitle(english, "Enable the Finder extension"), "Disabled extension on entry")
+        english.setupScreen?.finderSettingsLink?.performClick(nil)
+        english.finderRunning = { true }
+        english.finderEnabled = { true }
+        english.refreshFinderStatus()
+        returnToSetup(english)
+        try checkFinderInstructions(english, opened: true)
+        AppLanguage.current = .russian
+        let c = make(english)
+        try checkFinderInstructions(c, opened: true)
+        try expect(c.setupScreen?.primary.isEnabled == true && opened == 1, "Opening survives language change")
+        c.setupScreen?.back?()
+        try expect(c.setupScreen?.page == .amazon, "Back to Amazon")
+        c.setupScreen?.advance?()
+        c.finderEnabled = { false }
+        try checkFinderInstructions(c, opened: true)
+        returnToSetup(c)
+        try checkFinderInstructions(c, opened: false)
+        try expect(c.setupScreen?.primary.isEnabled == false, "New visit without extension starts disabled")
+        c.setupScreen?.finderSettingsLink?.performClick(nil)
+        c.finderEnabled = { true }
+        c.refreshFinderStatus()
+        returnToSetup(c)
+        try checkFinderInstructions(c, opened: true)
+        c.setupScreen?.primary.performClick(nil)
+        try expect(opened == 2, "Only the links opened settings")
+        try expect(c.setupScreen?.page == .ready, "Ready after checking")
+        c.setupScreen?.primary.performClick(nil)
+        try expect(!c.isReplayingSetup && c.setupScreen == nil && progress.finished && writes == 0, "Finish without rewriting accounts")
+        c.restartSetup(NSMenuItem())
+        c.setupScreen?.advance?()
+        c.close()
+        let reopened = make()
+        defer { reopened.close() }
+        try expect(reopened.setupScreen == nil && !reopened.isReplayingSetup && progress.approved(pair) && progress.finished,
+                   "Closing a review preserves completed setup")
+        progress.save(.sender)
+        let automatic = make()
+        defer { automatic.close() }
+        automatic.setupSender(sender)
+        automatic.setupScreen?.advance?()
+        try expect(automatic.setupScreen?.page == .finder && !progress.finished, "Approved sender still needs Finder")
+        let restored = make()
+        defer { restored.close() }
+        returnToSetup(restored)
+        returnToSetup(restored)
+        try checkFinderInstructions(restored, opened: false)
+        try expect(restored.setupScreen?.primary.isEnabled == false && !progress.finished, "Unknown status permits retry")
+    }
+
+    private static func settingsRevealLayout(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        defer { AppLanguage.current = saved }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            let ready = SetupScreen(page: .ready, address: "", sender: "")
+            let settings = NSView(frame: KindleSettingsWindow.Layout.bounds)
+            let footer = DonationFooter(frame: NSRect(x: 28, y: 0, width: 432, height: DonationFooter.height))
+            settings.addSubview(footer)
+            let footerTop = settings.bounds.height - footer.frame.maxY
+            let reveal = SettingsReveal(from: ready, to: settings)
+            ready.addSubview(reveal)
+            let start = ready.bounds.height
+            let end = settings.bounds.height
+            for sample in 0...Int(start - end) {
+                let progress = CGFloat(sample) / (start - end)
+                ready.setFrameSize(NSSize(width: ready.bounds.width, height: start + (end - start) * progress))
+                try expect(reveal.frame.minY == 0 &&
+                           abs(reveal.frame.maxY - ready.bounds.height) < 0.01 &&
+                           abs(settings.frame.maxY - reveal.bounds.height) < 0.01 &&
+                           ready.bounds.height - ready.convert(footer.bounds, from: footer).maxY == footerTop &&
+                           settings.frame.size == KindleSettingsWindow.Layout.bounds.size &&
+                           abs(reveal.alphaValue - progress) < 0.01, "Top, footer and fade follow the same frame")
+            }
+        }
+    }
+
+    private static func settingsAfterSetup(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { AppLanguage.current = saved; store.removePersistentDomain(forName: suite) }
+        let progress = SetupProgress(store: store)
+        let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+        func make(_ previous: KindleSettingsWindow? = nil) -> KindleSettingsWindow {
+            let controller = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+                                                  senderAddress: "sender@example.com", closesMail: false, replacing: previous,
+                                                  donationImage: NSImage(contentsOfFile: "Assets/DonationQR.png"))
+            controller.beginSetup(progress, replacing: previous)
+            controller.window?.alphaValue = 0
+            controller.show()
+            return controller
+        }
+        func check(_ controller: KindleSettingsWindow, _ stage: String) throws {
+            guard controller.setupScreen == nil, let window = controller.window, let content = window.contentView,
+                  let header = content.subviews.first(where: { $0 is HeaderBackground }) else {
+                throw TestFailure(message: "Missing settings header: " + stage)
+            }
+            let expected = KindleSettingsWindow.Layout.bounds
+            try expect(content.bounds == expected && window.frame.size == window.frameRect(forContentRect: expected).size &&
+                       header.frame.maxY == content.bounds.maxY && header.frame.width == expected.width,
+                       "Settings size and flush header (" + stage + "): " + String(describing: content.bounds.size) +
+                       ", top gap " + String(describing: content.bounds.maxY - header.frame.maxY))
+            try expect(content.subviews.filter { !$0.isHidden }.allSatisfy { $0.frame.minY >= 0 && $0.frame.maxY <= expected.maxY },
+                       "Settings controls fit: " + stage)
+        }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            store.removePersistentDomain(forName: suite)
+            progress.save(.amazon)
+            let resumed = make()
+            defer { resumed.close() }
+            try expect(resumed.setupScreen?.page == .amazon && resumed.window!.frame.height > KindleSettingsWindow.Layout.bounds.height,
+                       "Resume on the taller Amazon step")
+            resumed.setupScreen?.advance?()
+            returnToSetup(resumed)
+            try checkFinderInstructions(resumed, opened: false)
+            resumed.manageFinder = {}
+            resumed.setupScreen?.finderSettingsLink?.performClick(nil)
+            resumed.finderRunning = { true }
+            resumed.finderEnabled = { true }
+            resumed.refreshFinderStatus()
+            returnToSetup(resumed)
+            try checkFinderInstructions(resumed, opened: true)
+            try expect(resumed.setupScreen?.primary.title == localized("Продолжить", "Continue") && !progress.finished, "Explicit completion")
+            resumed.setupScreen?.advance?()
+            try expect(resumed.setupScreen?.page == .ready, "Completed setup")
+            guard let ready = resumed.setupScreen, let footer = ready.subviews.compactMap({ $0 as? DonationFooter }).first else {
+                throw TestFailure(message: "Missing support block after setup")
+            }
+            let support = footer.subviews.compactMap { $0 as? DonationButton }
+            try expect(footer.frame.minY == 0 && footer.frame.maxY == DonationFooter.height && ready.bounds.height == 576 && ready.primary.frame.minY > footer.frame.maxY &&
+                       footer.frame.midX == ready.bounds.midX && support.count == 2 &&
+                       support.contains { $0.image != nil && $0.frame.size == NSSize(width: 96, height: 96) } &&
+                       footer.subviews.contains { ($0 as? NSBox)?.boxType == .separator } &&
+                       support.allSatisfy { footer.bounds.contains($0.frame) }, "Same support block below primary button")
+            var destinations: [URL] = []
+            resumed.openExternalURL = { destinations.append($0); return true }
+            for button in support { button.performClick(nil) }
+            try expect(destinations.count == 2 && destinations.allSatisfy {
+                $0.absoluteString == "https://boosty.to/its_too_much/donate?qr=true"
+            }, "Check both donation actions with an injected URL handler")
+            var external = false
+            resumed.openExternalURL = { _ in external = true; return false }
+            resumed.manageFinder = { external = true }
+            let originalFooterFrame = footer.frame
+            let originalFrame = resumed.window!.frame
+            resumed.setupScreen?.primary.performClick(nil)
+            try expect(resumed.window!.frame.maxY == originalFrame.maxY &&
+                       resumed.window!.frame.minX == originalFrame.minX &&
+                       resumed.window!.frame.width == originalFrame.width &&
+                       resumed.window?.contentView?.subviews.contains(where: { $0 is SettingsReveal }) == false,
+                       "Settings keep the window origin and width after transition")
+            try expect(!external && progress.finished, "Finish shows app settings without opening other apps")
+            try check(resumed, "after setup")
+            let snapshot = store.persistentDomain(forName: suite) as NSDictionary?
+            resumed.beginSetup(progress, showCompletion: true)
+            try expect(resumed.setupScreen?.page == .ready, "Replay completion without repeating setup")
+            resumed.setupScreen?.primary.performClick(nil)
+            try check(resumed, "after replay")
+            resumed.beginSetup(progress, reviewAmazon: true)
+            guard let review = resumed.setupScreen, review.page == .amazon,
+                  let notice = review.subviews.first(where: { $0.identifier?.rawValue == "AmazonNotice" }),
+                  let label = notice.subviews.compactMap({$0 as? NSTextField}).first else {
+                throw TestFailure(message: "Review Amazon without resetting the wizard")
+            }
+            let styled = NSAttributedString(attributedString: label.attributedStringValue)
+            resumed.window?.makeFirstResponder(review.primary)
+            resumed.window?.makeFirstResponder(label)
+            try expect(label.currentEditor() == nil && resumed.window?.firstResponder !== label &&
+                       label.attributedStringValue.isEqual(to: styled), "Focus cannot flatten the Amazon path")
+            resumed.window?.makeFirstResponder(nil)
+            review.finish?()
+            // Simulate an already configured Mac. A previous completion never
+            // authorizes Continue, and neither does returning from another app.
+            for _ in 0..<2 {
+                resumed.beginSetup(progress, reviewFinder: true)
+                resumed.finderEnabled = { false }
+                let frameBeforeReview = resumed.window!.frame
+                returnToSetup(resumed)
+                try checkFinderInstructions(resumed, opened: false)
+                resumed.setupScreen?.advance?()
+                try checkFinderInstructions(resumed, opened: false)
+                resumed.manageFinder = {}
+                resumed.setupScreen?.finderSettingsLink?.performClick(nil)
+                resumed.finderEnabled = { true }
+                resumed.refreshFinderStatus()
+                try checkFinderInstructions(resumed, opened: true)
+                returnToSetup(resumed)
+                try checkFinderInstructions(resumed, opened: true)
+                try expect(resumed.window!.frame == frameBeforeReview, "Finder activation never changes layout")
+                resumed.setupScreen?.primary.performClick(nil)
+                try expect(resumed.setupScreen?.page == .ready, "Continue completes each review")
+                resumed.setupScreen?.finish?()
+            }
+            try expect(snapshot == store.persistentDomain(forName: suite) as NSDictionary?, "Replay preserves saved data")
+            guard let settingsFooter = resumed.window?.contentView?.subviews.compactMap({ $0 as? DonationFooter }).first else {
+                throw TestFailure(message: "Settings must retain their own support block")
+            }
+            try expect(!settingsFooter.isHidden && settingsFooter !== footer && settingsFooter.frame == originalFooterFrame &&
+                       settingsFooter.subviews.compactMap { ($0 as? NSTextField)?.stringValue } ==
+                       footer.subviews.compactMap { ($0 as? NSTextField)?.stringValue } &&
+                       settingsFooter.link.title == footer.link.title, "Same support content and layout in both windows")
+            resumed.window?.orderOut(nil)
+            resumed.show()
+            try check(resumed, "reopen")
+            resumed.close()
+            let direct = make()
+            try check(direct, "direct launch")
+            AppLanguage.current = language == .english ? .russian : .english
+            let translated = make(direct)
+            defer { translated.close() }
+            try check(translated, "language switch")
+        }
+    }
+
+    private static func setupLanguageAndFocus(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { AppLanguage.current = saved; store.removePersistentDomain(forName: suite) }
+        let progress = SetupProgress(store: store)
+        AppLanguage.current = .russian
+        func make(_ previous: KindleSettingsWindow? = nil) -> KindleSettingsWindow {
+            KindleSettingsWindow(readers: .init(devices: []), senderAddress: "", closesMail: false, replacing: previous)
+        }
+        var controller = make()
+        let window = controller.window!
+        defer { controller.close() }
+        controller.beginSetup(progress)
+        controller.show()
+        let frame = window.frame
+        for language in [AppLanguage.english, .russian] {
+            let previous = controller
+            let field = previous.setupScreen!.address
+            guard let editor = field.currentEditor() else { throw TestFailure(message: "Empty Kindle field has no caret") }
+            try expect(window.firstResponder === editor && editor.selectedRange.length == 0, "Empty Kindle field ready for typing")
+            AppLanguage.current = language
+            controller = make(previous)
+            try expect(window.frame == frame && window.contentView === previous.setupScreen, "Do not show settings between translations")
+            controller.beginSetup(progress, replacing: previous)
+            controller.show()
+            try expect(window.frame == frame && controller.setupScreen?.page == .kindle, "No resize on language switch")
+        }
+        controller.setupScreen?.finish?()
+        try expect(window.contentView?.bounds == KindleSettingsWindow.Layout.bounds, "Localized settings restored")
     }
 
     private static func languageWindowFocus(_ directory: URL) throws {
@@ -214,7 +1464,7 @@ struct KindleTests {
         let en = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "sender@example.com", closesMail: true)
         en.restoreViewState(from: ru)
         guard let window = en.window, let view = window.contentView, let fields = addressForm(in: view),
-              let guide = view.subviews.compactMap({$0 as? NSButton}).first(where: {$0.title == "How do I use the app?"}),
+              let guide = view.subviews.compactMap({$0 as? NSButton}).first(where: {$0.title == "Guide"}),
               let palette = view.subviews.first(where: {$0.identifier?.rawValue == "AppearanceRows"}) else {
             throw TestFailure(message: "Не найден английский интерфейс")
         }
@@ -237,7 +1487,7 @@ struct KindleTests {
         try checkGuideAlignment(dialog, text, close)
         try expect(plainGuide(text.string).hasPrefix("About the app\n") && plainGuide(text.string).contains("switch between them as needed") &&
                    plainGuide(text.string).contains("Limits") && !plainGuide(text.string).contains("Delivery status") && plainGuide(text.string).contains("control Mail") &&
-                   plainGuide(text.string).contains("Add Mail Account…") && plainGuide(text.string).contains("up to \(KindleSelection.maxAttachments) files") &&
+                   plainGuide(text.string).contains("Add Sender Address") && plainGuide(text.string).contains("up to \(KindleSelection.maxAttachments) files") &&
                    plainGuide(text.string).contains("over \(KindleSelection.maxMegabytes) MB") && !plainGuide(text.string).contains("Почт") &&
                    close.accessibilityLabel() == "Close", "Инструкция и закрытие должны быть на английском")
         sheet.animationBehavior = .none
@@ -263,12 +1513,12 @@ struct KindleTests {
             let footerLabels = root.subviews.flatMap { $0.subviews }.compactMap { $0 as? NSTextField }
             try expect(!footerLabels.contains { $0.stringValue.contains("SurfCoffee") } &&
                        !footerLabels.contains { $0.stringValue.contains("Boosty.") }, "Проверка текста поддержки на обоих языках")
-            try expect(row.subviews.count == 2 && languageLabel.stringValue == (host === window ? "Language" : "Язык") &&
+            try expect(row.subviews.filter { !$0.isHidden }.count == 2 && languageLabel.stringValue == (host === window ? "Language" : "Язык") &&
                        languageLabel.font == field.font && languageLabel.textColor == field.textColor &&
                        row.convert(languageLabel.frame, to: root).minX == form.convert(field.frame, to: root).minX,
                        "В строке оформления нужны только подпись языка и переключатель")
             let height = root.frame.height
-            try expect(height == (host === window ? 499 : 501), "Окно должно стать ниже на 43 пункта")
+            try expect(height == (host === window ? 530 : 532), "Высота окна учитывает блок поддержки")
             for width: CGFloat in [488,360,410,488] {
                 host.setContentSize(NSSize(width: width, height: height))
                 root.layoutSubtreeIfNeeded()
@@ -280,10 +1530,10 @@ struct KindleTests {
             }
         }
         try expect(MailDeliveryStatus.sent.title == "Sent" &&
-                   MailDeliveryStatus.outbox.title == "Queued" && MailDeliveryStatus.notSent.title == "Not sent",
+                   MailDeliveryStatus.outbox.title == "Sending" && MailDeliveryStatus.notSent.title == "Sending failed",
                    "Статусы текущей отправки должны переводиться")
         let split = FinderSendCommand(urls: Array(repeating: file, count: 26))
-        try expect(split.title == "Drop2Read (2 emails)",
+        try expect(split.title == "Send to Kindle (2 emails)",
                    "Число писем в английском меню Finder")
         en.onLanguageChange = { AppLanguage.current = $0 }
         englishTabs.selectedSegment = 0
@@ -295,13 +1545,13 @@ struct KindleTests {
             let command = FinderSendCommand(urls: [file])
             let menu = command.makeMenu(target: en, send: NSSelectorFromString("testSend:"), selectionTag: 1)
             try expect(menu.numberOfItems == 1 && menu.items[0].isEnabled &&
-                       menu.items[0].title == ("Drop2Read"),
+                       menu.items[0].title == (language == .russian ? "Отправить в Kindle" : "Send to Kindle"),
                        "В Finder должна оставаться одна команда на выбранном языке")
         }
     }
 
     private static func sparkIcon(_ directory: URL) throws {
-        for theme in KindleTheme.allCases {
+        for theme in interfaceThemes {
             let bitmap = NSBitmapImageRep(cgImage: KindleIcon.render(theme))
             func white(_ x: Int, _ y: Int) -> Bool {
                 guard let pixel = bitmap.colorAt(x: x, y: 1023 - y)?.usingColorSpace(.sRGB) else { return false }
@@ -341,10 +1591,21 @@ struct KindleTests {
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
         guard let window = controller.window, let content = window.contentView,
               let header = content.subviews.first(where: { $0.identifier?.rawValue == "HeaderBackground" }),
-              let link = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться приложением?", "How do I use the app?") }) else {
+              let link = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Инструкция", "Guide") }) else {
             throw TestFailure(message: "Шапка или ссылка не найдены")
         }
         let labels = content.subviews.compactMap { $0 as? NSTextField }
+        let addressHelp = localized("Где найти адрес Kindle", "Where to find your Kindle address")
+        let path = localized("«Все настройки» → «Ваша учётная запись» → «Адрес электронной почты Kindle»",
+                             "All Settings → Your Account → Send to Kindle Email")
+        guard let info = content.subviews.flatMap(\.subviews).compactMap({ $0 as? NSButton })
+            .first(where: { $0.accessibilityLabel() == addressHelp }),
+              let message = info.toolTip, let view = controller.helpContent(message, width: 294)?.view,
+              let text = view.subviews.first as? NSTextView, let layout = text.layoutManager,
+              let container = text.textContainer else { throw TestFailure(message: "Missing Kindle help") }
+        try expect(plainGuide(message).contains(path) && view.bounds.contains(text.frame) &&
+                   layout.usedRect(for: container).maxY <= text.bounds.height,
+                   "Localized Kindle path fits address help")
         let frames = labels.map(\.frame)
         let linkFrame = link.frame
         window.animationBehavior = .none
@@ -356,16 +1617,19 @@ struct KindleTests {
                    !controls.contains { $0.identifier?.rawValue == "HeaderPicker" ||
                        ["Шапка", "Header"].contains(($0 as? NSTextField)?.stringValue ?? "") },
                    "Должен остаться только выбор языка без подписи и переключателя шапки")
-        try expect(HeaderBackground.sparks.map(\.alpha) == [0.22, 0.304, 0.25, 0.38, 0.26],
-                   "Только крупная искра должна стать на 5% бледнее")
-        let centers: [(CGFloat, CGFloat)] = [(345,72),(385,85),(431,70),(450,40),(367,47)]
+        let originalOpacity: [CGFloat] = [0.26, 0.35, 0.29, 0.44, 0.30]
+        try expect(zip(HeaderBackground.sparks, originalOpacity).allSatisfy { abs($0.alpha - $1 * 0.5525) < 0.00001 } &&
+                   HeaderBackground.sparks.map(\.diameter) == [20, 50, 30, 13, 10.5],
+                   "Размеры и контраст пяти искр в шапке")
+        let centers: [(CGFloat, CGFloat)] = [(286,63),(361,79),(431,64),(453.5,28),(325,32)]
         for width: CGFloat in [488, 410, 360, 488] {
             window.setContentSize(NSSize(width: width, height: content.bounds.height))
             content.layoutSubtreeIfNeeded()
             try expect(labels.map(\.frame) == frames && link.frame == linkFrame &&
                        content.hitTest(NSPoint(x: link.frame.midX, y: link.frame.midY)) === link &&
-                       header.hitTest(NSPoint(x: width - 32, y: header.frame.midY)) == nil,
-                       "Рисунок не должен перекрывать заголовок и ссылку")
+                       content.hitTest(NSPoint(x: width - 32, y: header.frame.midY)) === header &&
+                       window.styleMask.contains(.miniaturizable) && window.isMovable,
+                       "Шапка позволяет перемещать окно, ссылка остаётся доступной")
             let end = labels.map { $0.frame.minX + $0.intrinsicContentSize.width }.max() ?? 0
             guard let bitmap = header.bitmapImageRepForCachingDisplay(in: header.bounds) else {
                 throw TestFailure(message: "Не удалось отрисовать шапку")
@@ -373,14 +1637,14 @@ struct KindleTests {
             header.cacheDisplay(in: header.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsWide) / width
             let base = bitmap.colorAt(x: 1, y: 1)
-            let left = Int(end * scale)
+            let left = Int((max(end, link.frame.minX + link.intrinsicContentSize.width) + 6) * scale)
             // No spark can cross the right edge of the text.
             try expect((0..<bitmap.pixelsHigh).allSatisfy { bitmap.colorAt(x: left, y: $0) == base },
                        "Искры должны оставлять зазор после текста")
             if width == 488 && AppLanguage.current == .russian {
                 // Measure each centre in a local crop, excluding nearby sparks.
                 for (x, y) in centers {
-                    let radius = Int((x == 385 ? 23 : x == 431 ? 15 : 10) * scale)
+                    let radius = Int((x == 361 ? 27 : x == 431 ? 17 : 12) * scale)
                     func midpoint(_ center: CGFloat, _ ink: (Int) -> Bool) -> CGFloat {
                         let px = Int(center * scale)
                         let pixels = ((px - radius)..<(px + radius)).filter(ink)
@@ -394,15 +1658,15 @@ struct KindleTests {
                 }
                 guard let form = addressForm(in: content),
                       let lastPixel = (0..<bitmap.pixelsWide).last(where: {
-                          bitmap.colorAt(x: $0, y: Int(40 * scale)) != base
+                          bitmap.colorAt(x: $0, y: Int(28 * scale)) != base
                       }) else { throw TestFailure(message: "Не найден край искры 04 или поля") }
                 let tip = CGFloat(lastPixel + 1) / scale
                 let fields = form.subviews.compactMap { $0 as? NSBox }
                 let edges = fields.map { form.convert($0.frame, to: content).maxX }
                 print("  Header 04 @", scale, "tip", tip, "field edges", edges)
                 try expect(edges.count == 2 && edges.allSatisfy {
-                    abs(($0 - tip) - 4.5) <= 0.5 / scale
-                }, "Крайняя искра 04 должна быть на 4,5 пункта левее края обоих полей")
+                    abs(tip - $0) <= 0.5 / scale
+                }, "Правый луч крайней звезды должен совпадать с правым краем обоих полей")
             }
         }
     }
@@ -445,7 +1709,7 @@ struct KindleTests {
                        "После предлога или союза нужен неразрывный пробел")
         }
         try expect(title.intrinsicContentSize.width <= title.frame.width &&
-                   text.string.contains("Send to\u{00A0}Kindle Email") &&
+                   text.string.contains(localized("Адрес электронной почты Kindle", "Send to\u{00A0}Kindle Email")) &&
                    text.string.contains(localized("до\u{00A0}25", "and\u{00A0}choose")),
                    "Заголовок и связанные слова должны помещаться без обрезки")
         var issues: [String] = []
@@ -466,6 +1730,7 @@ struct KindleTests {
         guard let title = dialog.subviews.compactMap({ $0 as? NSTextField }).first else {
             throw TestFailure(message: "Нет заголовка инструкции")
         }
+        try expect(title.stringValue == localized("Инструкция", "Guide"), "Localized guide title")
         guard let font = title.font else { throw TestFailure(message: "Нет шрифта заголовка") }
         let capCenter = title.frame.maxY - title.firstBaselineOffsetFromTop + font.capHeight / 2
         let circle = try inkBounds(close)
@@ -493,10 +1758,18 @@ struct KindleTests {
             ? ["Адрес Kindle и почта отправителя", "Настройка Finder", "Отправка книг на Kindle", "Ограничения"]
             : ["Kindle address and sender email", "Finder setup", "Sending books to Kindle", "Limits"]
         let about = localized("О приложении", "About the app")
-        let contents = [about] + titles
-        let introduction = localized("Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Drop2Read» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
-                                     "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Drop2Read” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
+        let wizard = localized("Мастер настройки", "Setup Wizard")
+        let manual = localized("Настройка вручную", "Manual setup")
+        let wizardPath = localized("Drop2Read → Открыть мастер настройки…", "Drop2Read → Open Setup Wizard…")
+        let wizardText = localized(
+            "Мастер проведёт по всем четырём шагам. Чтобы пройти их ещё раз, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
+            "The wizard guides you through all four steps. To go through them again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place.")
+        let contents = [about, wizard] + titles
+        let introduction = localized("Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Отправить в Kindle» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
+                                     "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Send to Kindle” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
         try expect(plainGuide(text.string).hasPrefix(about + "\n" + introduction + "\n"), "Введение должно объяснять выбор команды Finder")
+        try expect(plainGuide(text.string).contains([introduction, wizard, wizardText, manual, titles[0]].joined(separator: "\n")) &&
+                   wizardPath == "Drop2Read → " + KindleSettingsWindow.setupWizardCommand, "Wizard instructions match app menu")
         try checkBreaks(text, title, links)
         let files = localized("\(KindleSelection.maxAttachments) файлов", "\(KindleSelection.maxAttachments) files")
         let total = localized("\(KindleSelection.maxMegabytes) МБ", "\(KindleSelection.maxMegabytes) MB")
@@ -507,12 +1780,12 @@ struct KindleTests {
                    "Лимиты, разбиение и размер одного файла должны быть одним абзацем")
         try expect(links.map { plainGuide($0.attributedTitle.string) } == contents &&
                    links.allSatisfy { !$0.isBordered && scroll.documentVisibleRect.contains($0.frame) },
-                   "В оглавлении должно быть ровно пять ссылок")
-        try expect(labels.map { $0.stringValue } == [localized("Настройка", "Setup"), localized("Отправка", "Sending")] &&
+                   "В оглавлении должно быть ровно шесть ссылок")
+        try expect(labels.map { $0.stringValue } == [manual, localized("Отправка", "Sending")] &&
                    labels.allSatisfy { $0.textColor == .labelColor && $0.font == .systemFont(ofSize: 13, weight: .semibold) &&
                        !$0.isSelectable && $0.action == nil } &&
-                   links[0].frame.maxY <= labels[0].frame.minY && labels[0].frame.maxY <= links[1].frame.minY && labels[1].frame.minY >= links[2].frame.maxY &&
-                   labels[1].frame.maxY <= links[3].frame.minY, "Два нейтральных заголовка не должны быть ссылками")
+                   links[1].frame.maxY <= labels[0].frame.minY && labels[0].frame.maxY <= links[2].frame.minY && labels[1].frame.minY >= links[3].frame.maxY &&
+                   labels[1].frame.maxY <= links[4].frame.minY, "Два нейтральных заголовка не должны быть ссылками")
         var neutral = true
         storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { color, _, _ in
             if (color as? NSColor) != .labelColor { neutral = false }
@@ -526,7 +1799,7 @@ struct KindleTests {
             var themed = true
             NSAppearance(named: mode)?.performAsCurrentDrawingAppearance {
                 let background = luminance(sheet.backgroundColor)
-                for theme in KindleTheme.allCases {
+                for theme in interfaceThemes {
                     let foreground = luminance(KindleInterface.guideArrowColor(for: theme))
                     minimum = min(minimum, (max(background, foreground) + 0.05) / (min(background, foreground) + 0.05))
                 }
@@ -587,7 +1860,7 @@ struct KindleTests {
         try expect(boxes.count == 3, "Нужны подсказки для двух адресов и разрешений")
         let examples = document.subviews.compactMap { $0 as? NSImageView }.sorted { $0.frame.minY < $1.frame.minY }
         try expect(examples.count == 3, "Нужны два снимка адресов и пример настройки Finder")
-        let sectionTitles = [localized("Настройка", "Setup"), localized("Отправка", "Sending"), about]
+        let sectionTitles = [manual, localized("Отправка", "Sending"), about, wizard]
         let guideBody = plainGuide(storage.string)
         var offset = 0
         for line in guideBody.components(separatedBy: "\n") {
@@ -602,8 +1875,10 @@ struct KindleTests {
             let range = NSRange(location: offset, length: (line as NSString).length)
             var accents: [String] = []
             let field = localized("Адрес отправителя", "Sender address")
+            if line == wizardText { accents = [wizardPath] }
             if line.hasPrefix(introduction) { accents = [AppLanguage.current.finderCommand] }
-            if line.contains("Send to Kindle Email") { accents = ["Send to Kindle Email"] }
+            let kindleSection = localized("Адрес электронной почты Kindle", "Send to Kindle Email")
+            if line.contains(kindleSection) { accents = [kindleSection] }
             if line.contains("Add Address") { accents = ["Add a new e-mail address", "Add Address"] }
             if line.contains(localized("управлять «Почтой»", "control Mail")) {
                 accents = [localized("управлять «Почтой»", "control Mail"), localized("доступ к папке", "access to the folder")]
@@ -663,18 +1938,18 @@ struct KindleTests {
             "Чтобы получать книги на Kindle, введи его адрес в соответствующее поле. В это же поле можно добавить адреса других Kindle и при необходимости переключаться между ними.",
             "To receive books on your Kindle, enter its email address in the Kindle address field. You can add addresses for other Kindles in the same field and switch between them as needed.")
         let second = localized(
-            "В поле «Адрес отправителя» выбери почту, с которой будут отправляться книги. При нажатии на стрелку адреса из «Почты» подтянутся автоматически. Если нужного адреса ещё нет в «Почте», нажми «\(AddressMenu.addSenderTitle)».",
-            "In the Sender address field, choose the email address you’ll send books from. When you click the arrow, your addresses from Mail appear automatically. If the address you want isn’t in Mail yet, click “\(AddressMenu.addSenderTitle)”.")
+            "В поле «Адрес отправителя» выбери почту, с которой будут отправляться книги. При нажатии на поле адреса из «Почты» подтянутся автоматически. Если нужного адреса ещё нет в «Почте», нажми «\(AddressMenu.addSenderTitle)».",
+            "In the Sender address field, choose the email address you’ll send books from. When you click the field, your addresses from Mail appear automatically. If the address you want isn’t in Mail yet, click “\(AddressMenu.addSenderTitle)”.")
         let detail = localized(
-            "Чтобы найти адрес Kindle, открой «Настройки» → «Ваш аккаунт» → Send to Kindle Email. Там указан адрес, который заканчивается на @kindle.com.",
-            "To find your Kindle address, go to Settings → Your Account → Send to Kindle Email. The address shown there ends in @kindle.com.")
+            "Чтобы найти адрес Kindle, открой «Все настройки» → «Ваша учётная запись» → «Адрес электронной почты Kindle». Там указан адрес, который заканчивается на @kindle.com.",
+            "To find your Kindle address, go to All Settings → Your Account → Send to Kindle Email. The address shown there ends in @kindle.com.")
         let senderDetail = localized(
-            "Если адрес отправителя отличается от адреса регистрации в Amazon, открой на сайте Amazon Manage Your Content and Devices → Preferences → Personal Document Settings. В списке разрешённых адресов нажми Add a new e-mail address, введи адрес отправителя и нажми Add Address.",
-            "If the sender’s email address differs from your Amazon account email, go to Manage Your Content and Devices → Preferences → Personal Document Settings on Amazon. In the approved email list, click Add a new e-mail address, enter the sender’s address, then click Add Address.")
+            "Перед первой отправкой проверь адрес отправителя на сайте Amazon в разделе Manage Your Content and Devices → Preferences → Personal Document Settings. Если адреса нет в списке разрешённых, нажми Add a new e-mail address, введи адрес отправителя и нажми Add Address.",
+            "Before sending, check the sender in Manage Your Content and Devices → Preferences → Personal Document Settings on Amazon. If the sender is missing from the approved list, click Add a new e-mail address, enter the sender’s address, then click Add Address.")
         let formatList = "(" + KindleSelection.supportedFormats.joined(separator: ", ") + ")"
         let formatWarning = localized(
             "Выбирай файлы поддерживаемых форматов \(formatList), иначе отправка будет недоступна.",
-            "Select only files in supported formats \(formatList), or the Drop2Read command will be unavailable.")
+            "Select only files in supported formats \(formatList), or the “Send to Kindle” command will be unavailable.")
         try expect(instructions.contains(titles[3] + "\n" + formatWarning + "\n"),
                    "В ограничениях нужны все форматы в скобках и пояснение о блокировке отправки")
         let steps = "1.\t\(first)\n\(detail)\n2.\t\(second)\n\(senderDetail)\n"
@@ -800,8 +2075,9 @@ struct KindleTests {
         let fixedTitle = title.frame
         let fixedClose = close.frame
         for (index, link) in links.enumerated() {
-            try expect(abs(link.frame.midX - link.attributedTitle.size().width / 2 - (index == 0 ? 0 : 16)) <= 0.5 &&
+            try expect(abs(link.frame.midX - link.attributedTitle.size().width / 2 - (index < 2 ? 0 : 16)) <= 0.5 &&
                        (index == 0 || link.frame.minY >= links[index - 1].frame.maxY) &&
+                       link.accessibilityRole() == .link && link.acceptsFirstResponder &&
                        link.frame.maxX <= document.bounds.maxX && link.image == nil &&
                        link.attributedTitle.size().width <= link.frame.width &&
                        link.font == .systemFont(ofSize: 13),
@@ -830,7 +2106,7 @@ struct KindleTests {
         try expect(addresses.contains(localized("адреса других Kindle", "addresses for other Kindles")) &&
                    addresses.contains(localized("Адрес отправителя", "Sender address")),
                    "Оба адреса и смена Kindle должны быть вместе")
-        let item = links[3]
+        let item = links[4]
         func highlighted() -> Bool {
             (item.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int ?? 0) != 0
         }
@@ -851,23 +2127,20 @@ struct KindleTests {
         }
         item.mouseExited(with: hover)
         let normal = try pixels(item)
-        let normalTitle = item.attributedTitle
-        let underlined = NSMutableAttributedString(attributedString: normalTitle)
-        underlined.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue,
-                                range: NSRange(location: 0, length: underlined.length))
-        let adjacent = try pixels(links[2])
+        try expect(highlighted(), "Ссылка подчёркнута до наведения")
+        let adjacent = try pixels(links[3])
         item.mouseEntered(with: hover)
         let active = try pixels(item)
-        let neighbor = try pixels(links[2])
-        try expect(highlighted() && item.attributedTitle.isEqual(to: underlined) && active != normal && neighbor == adjacent,
-                   "Наведение должно только подчёркивать ссылку под курсором")
+        let neighbor = try pixels(links[3])
+        try expect(highlighted() && active != normal && neighbor == adjacent,
+                   "Наведение меняет цвет только выбранной ссылки")
         item.mouseExited(with: hover)
         let restored = try pixels(item)
-        try expect(!highlighted() && normal == restored, "Подчёркивание должно исчезать после ухода курсора")
-        sheet.makeFirstResponder(links[2])
+        try expect(highlighted() && normal == restored, "Подчёркивание должно оставаться после ухода курсора")
+        sheet.makeFirstResponder(links[3])
         sheet.selectNextKeyView(nil)
         let focused = try pixels(item)
-        try expect(sheet.firstResponder === item && !highlighted() && focused != normal && focused != active,
+        try expect(sheet.firstResponder === item && highlighted() && focused != normal && focused != active,
                    "Фокус после Tab должен отличаться от наведения")
         item.keyDown(with: enter)
         try finishNavigation()
@@ -937,7 +2210,7 @@ struct KindleTests {
         AppLanguage.current = language
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
         guard let window = controller.window, let content = window.contentView,
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Как пользоваться приложением?", "How do I use the app?") }) else {
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Инструкция", "Guide") }) else {
             throw TestFailure(message: "Не найдена ссылка на инструкцию")
         }
         window.animationBehavior = .none
@@ -960,10 +2233,10 @@ struct KindleTests {
                 try expect(
                        plainGuide(text.string).hasPrefix("О приложении\n") && plainGuide(text.string).contains("Отправка книг на Kindle") &&
                        plainGuide(text.string).contains("Ограничения") &&
-                       plainGuide(text.string).contains("«Ваш аккаунт» → Send to Kindle Email") &&
+                       plainGuide(text.string).contains("«Все настройки» → «Ваша учётная запись» → «Адрес электронной почты Kindle»") &&
                        plainGuide(text.string).contains("В поле «Адрес отправителя» выбери почту") &&
                        plainGuide(text.string).contains("«Добавить адрес отправителя»") && !plainGuide(text.string).contains("«Добавить адрес Kindle»") &&
-                       plainGuide(text.string).contains("В списке разрешённых адресов") &&
+                       plainGuide(text.string).contains("Если адреса нет в списке разрешённых") &&
                        plainGuide(text.string).contains("управлять «Почтой»") &&
                        plainGuide(text.string).contains("Обрати внимание: в одном письме можно отправить до \(KindleSelection.maxAttachments) файлов общим размером до \(KindleSelection.maxMegabytes) МБ.") &&
                        plainGuide(text.string).contains("Файл больше \(KindleSelection.maxMegabytes) МБ") &&
@@ -1012,7 +2285,22 @@ struct KindleTests {
         controller.show()
         try expect(window.isVisible && app.orderedWindows.first === window, "Настройки должны открываться на переднем плане")
         otherWindow.orderFrontRegardless()
-        controller.bringToFront()
+        try expect(app.orderedWindows.first === otherWindow, "Another window can cover settings")
+        let behavior = window.collectionBehavior
+        try expect(behavior.contains([.primary, .managed, .participatesInCycle]) &&
+                   behavior.intersection([.moveToActiveSpace, .canJoinAllSpaces, .transient, .canJoinAllApplications]).isEmpty,
+                   "Settings participate in Mission Control as a single regular window")
+        window.orderOut(nil)
+        controller.bringToFront(reopening: true)
+        try expect(window.isVisible && window.collectionBehavior == behavior, "Explicit reopen retrieves a hidden window")
+        let origin = window.frame.origin
+        controller.bringToFront(reopening: true)
+        try expect(window.collectionBehavior == behavior && window.frame.origin == origin,
+                   "Reopening keeps a reachable window in place")
+        window.setFrameOrigin(NSPoint(x: -99999, y: -99999))
+        controller.bringToFront(reopening: true)
+        try expect(NSScreen.screens.contains { $0.visibleFrame.intersects(window.frame) },
+                   "Reopen recovers an offscreen window")
         try expect(app.orderedWindows.first === window && window.level == .normal,
                    "Повторное открытие должно поднимать обычное окно настроек")
     }
@@ -1105,9 +2393,42 @@ struct KindleTests {
         controller.show()
         defer { window.orderOut(nil) }
 
+        for field in [recipient, sender] {
+            for x in [CGFloat(2), field.frame.midX, form.bounds.width - 2] {
+                let click = form.convert(NSPoint(x: x, y: field.frame.midY), to: content)
+                guard let picker = form.hitTest(click) as? NSButton else {
+                    throw TestFailure(message: "Всё поле должно открывать список")
+                }
+                if x == field.frame.midX {
+                    let probe = PickerProbe()
+                    let original = (picker.target, picker.action)
+                    picker.target = probe
+                    picker.action = #selector(PickerProbe.clicked(_:))
+                    let event = NSEvent.mouseEvent(with: .leftMouseDown, location: content.convert(click, to: nil),
+                        modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                    window.sendEvent(event)
+                    (picker.target, picker.action) = original
+                    try expect(probe.count == 1, "Клик по тексту должен вызвать действие стрелки")
+                }
+            }
+        }
+        let pair = SetupChecks.pair(sender: "A@example.com", recipient: second.address)
+        try expect(pair == SetupChecks.pair(sender: "a@example.com", recipient: second.address.uppercased()) &&
+                   pair != SetupChecks.pair(sender: "a@example.com", recipient: first.address) &&
+                   pair != SetupChecks.pair(sender: "b@example.com", recipient: second.address), "Проверка каждой пары")
+        let alert = SetupChecks.amazonAlert(sender: "a@example.com", recipient: second.address)
+        try expect(alert.informativeText.contains(second.address) && alert.informativeText.contains("a@example.com") &&
+                   alert.buttons.last?.keyEquivalent != "\r", "Отправка требует явного согласия")
+        func showsSaved(_ view: NSView?) -> Bool {
+            view?.subviews.contains { !$0.isHidden && ($0 as? NSTextField)?.stringValue == "✓ Сохранено" } == true
+        }
         controller.selectKindleAddress(second.address)
+        try expect(showsSaved(form), "Подтверждение выбора Kindle")
         controller.selectSenderFromMail("mail@example.com")
+        try expect(showsSaved(form), "Подтверждение выбора отправителя")
         toggle.performClick(nil)
+        try expect(showsSaved(toggle.superview), "Подтверждение переключателя")
         try expect(savedReaders.last?.defaultReader == second && savedSenders == ["mail@example.com"] &&
                    savedToggle == [false] && window.isVisible, "Выбор и переключатель должны сохраняться сразу")
 
@@ -1142,8 +2463,7 @@ struct KindleTests {
                 .contains { $0.stringValue == message },
                        "Ошибка записи должна появиться под полем без отдельного окна")
         }
-        try expect(!content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Сохранено" },
-                   "Успешное автосохранение не требует подтверждения на экране")
+        try expect(!showsSaved(form), "После ошибки нельзя показывать успех")
     }
 
     private static func addressAlignment(_ directory: URL) throws {
@@ -1229,14 +2549,16 @@ struct KindleTests {
         let headerLabels = content.subviews.compactMap { $0 as? NSTextField }
         try expect(!headerLabels.contains { $0.stringValue == limits }, "Лимиты должны быть в инструкции")
         guard let title = headerLabels.first(where: { $0.stringValue == "Drop2Read" }),
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться приложением?" }) else {
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Инструкция" }) else {
             throw TestFailure(message: "Заголовок или ссылка на инструкцию не найдены")
         }
         try expect(title.frame.minX + 3 == form.frame.minX && !content.subviews.contains { $0 is NSImageView } &&
                    !headerLabels.contains { $0.stringValue == "Отправка книг из Finder через Почту" },
                    "Заголовок сохраняет отступ, иконка рисуется только на фоне шапки")
         try expect(guide.attributedTitle.size().width <= guide.frame.width &&
-                   title.font == .systemFont(ofSize: 29, weight: .bold) &&
+                   title.font == HeaderBackground.brandFont && title.font?.pointSize == 36 &&
+                   title.intrinsicContentSize.width <= title.frame.width && title.intrinsicContentSize.height <= title.frame.height &&
+                   guide is PointingHandButton && guide.accessibilityRole() == .link &&
                    headerLabels.count == 1 && guide.frame.minX == form.frame.minX &&
                    title.frame.minY == guide.frame.maxY &&
                    content.subviews.contains { view in
@@ -1244,10 +2566,10 @@ struct KindleTests {
                        view.frame.minX == 0 && view.frame.width == content.bounds.width &&
                        view.frame.maxY == content.bounds.maxY && view.frame.minY - form.frame.maxY == 24 &&
                        guide.frame.minY - view.frame.minY == 18 && view.frame.height == 121 &&
-                       view.frame.maxY - title.frame.maxY == 44 &&
-                       view.hitTest(NSPoint(x: 10, y: view.frame.midY)) == nil
+                       view.frame.maxY - title.frame.maxY == 35 &&
+                       view.hitTest(NSPoint(x: 10, y: view.frame.midY)) === view
                    },
-                   "Шапка должна занимать всю ширину, сохранять отступы и пропускать клики по фону")
+                   "Шапка должна занимать всю ширину, сохранять отступы и принимать перетаскивание за фон")
         let buttons = form.subviews.compactMap { $0 as? NSButton }
         try expect(buttons.contains { $0.accessibilityLabel() == "Выбрать адрес Kindle" },
                    "В поле Kindle должна быть стрелка выбора адреса")
@@ -1346,7 +2668,7 @@ struct KindleTests {
         defer { (AppLanguage.current, KindleTheme.current) = saved }
         for language in AppLanguage.allCases {
             AppLanguage.current = language
-            for theme in KindleTheme.allCases {
+            for theme in interfaceThemes {
                 KindleTheme.current = theme
                 for kindle in [true, false] {
                     let address = String(repeating: "long.", count: 15) + (kindle ? "@kindle.com" : "@example.org")
@@ -1541,8 +2863,8 @@ struct KindleTests {
                    menu.items.last?.accessibilityLabel() == addTitle,
                    "Подключение аккаунта должно быть доступно внизу списка")
         menu.performActionForItem(at: menu.numberOfItems - 1)
-        try expect(openedURLs.map(\.absoluteString) == ["x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension?ADD_ACCOUNT"] && selected == nil,
-                   "Добавление должно открывать системный раздел учётных записей и сохранять текущий выбор")
+        try expect(openedURLs.first?.lastPathComponent == "Mail.app" && selected == nil,
+                   "Добавление должно открывать Почту и сохранять текущий выбор")
         try expect(!fieldWasFocusedAtOpen && sender.currentEditor() == nil,
                    "Поле должно потерять фокус до открытия системных настроек")
         let feedback = labels.first { $0.frame.maxY < sender.frame.minY }
@@ -1553,7 +2875,8 @@ struct KindleTests {
         let empty = controller.senderAddressMenu(accounts: [])
         try expect(empty.items.map(\.title) == [addTitle], "Подключение аккаунта доступно и в пустом списке")
         empty.performActionForItem(at: 0)
-        try expect(openedURLs.count == 2, "Пункт в пустом списке тоже должен открывать настройки macOS")
+        try expect(openedURLs.count == 2 && openedURLs.allSatisfy { $0.isFileURL && $0.lastPathComponent == "Mail.app" },
+                   "Settings and onboarding both open Mail, including when there are no senders")
         try expect(labels.contains { $0.stringValue == "Открой «Почта → Добавить учётную запись»." },
                    "Если системный раздел не открылся, под полем должен появиться путь через Почту")
     }
@@ -1604,8 +2927,8 @@ struct KindleTests {
               let feedback = fields.first(where: { $0.frame.maxY < sender.frame.minY }) else {
             throw TestFailure(message: "Нет поля отправителя или подписи под ним")
         }
-        try expect(feedback.stringValue.isEmpty && selected == nil,
-                   "После добавления аккаунта не должно быть подсказки или автоматического выбора")
+        try expect(!feedback.stringValue.isEmpty && selected == nil,
+                   "После добавления нужна подсказка без автоматического выбора")
         guard let refreshed = controller.takeRefreshedSenderMenu() else {
             throw TestFailure(message: "После возврата новое меню должно быть готово")
         }
@@ -1666,9 +2989,9 @@ struct KindleTests {
         guard let editor = field.currentEditor() as? NSTextView else {
             throw TestFailure(message: "Добавить должно ставить курсор в адрес Kindle")
         }
-        let hint = "Нажми на свободное место, чтобы сохранить."
+        let hint = "Для сохранения нажми Enter."
         try expect(editor.string.isEmpty && editor.selectedRange().length == 0 &&
-                   !picker.isHidden && !buttons.contains { $0.title == "Сохранить" } &&
+                   picker.isHidden && buttons.contains { $0.title == "Сохранить" && !$0.isHidden } &&
                    !labels.contains { $0.stringValue == hint },
                    "При добавлении пустого адреса подсказка о сохранении должна быть скрыта")
         let didChange = Notification(name: NSControl.textDidChangeNotification, object: field)
@@ -1686,17 +3009,50 @@ struct KindleTests {
         }
         corrected.string = "\u{FEFF} test.reader_123@KINDLE.COM \u{200B}"
         controller.controlTextDidChange(didChange)
-        try expect(labels.contains { $0.stringValue == hint }, "Подсказка должна появиться после исправления адреса")
+        try expect(!labels.contains { $0.stringValue == hint }, "При вводе достаточно кнопки сохранения")
+        guard let save = buttons.first(where: { $0.title == "Сохранить" }) else {
+            throw TestFailure(message: "Нет кнопки сохранения")
+        }
+        try expect(!save.isHidden && !save.isBordered && outline.frame.contains(save.frame) &&
+                   save.frame.maxX == outline.frame.maxX - 3 && save.frame.midY == outline.frame.midY &&
+                   field.frame.maxX + 6 <= save.frame.minX && picker.isHidden &&
+                   form.hitTest(NSPoint(x: form.frame.minX + save.frame.midX, y: form.frame.minY + save.frame.midY)) === save &&
+                   save.frame.width >= save.attributedTitle.size().width + 15,
+                   "Кнопка видна внутри поля и вмещает галочку и подпись")
         let enter = #selector(NSResponder.insertNewline(_:))
         try expect(controller.control(field, textView: corrected, doCommandBy: enter) &&
-                   saved == nil && field.currentEditor() != nil,
-                   "Enter не должен сохранять даже корректный черновик")
+                   saved != nil && field.currentEditor() == nil,
+                   "Enter должен сохранить корректный адрес")
         try clickEmptySettingsSpace(in: window)
         try expect(saved?.defaultReader?.address == "test.reader_123@KINDLE.COM" &&
                    saved?.devices.contains(reader) == true && field.currentEditor() == nil &&
                    outline.borderColor != .systemRed && !labels.contains { $0.stringValue == hint },
                    "Клик по свободному месту должен сохранить корректный адрес и убрать подсказку")
 
+        window.makeFirstResponder(field)
+        field.currentEditor()?.string = "button@kindle.com"
+        controller.controlTextDidChange(didChange)
+        try expect(!save.isHidden && !form.subviews.contains { !$0.isHidden && ($0 as? NSTextField)?.stringValue == "✓ Сохранено" },
+                   "Новый ввод сразу скрывает предыдущее подтверждение")
+        save.performClick(nil)
+        guard let status = form.subviews.compactMap({ $0 as? NSTextField }).first(where: {
+            $0.stringValue == "✓ Сохранено" && !$0.isHidden
+        }) else { throw TestFailure(message: "Нет подтверждения внутри поля") }
+        try expect(saved?.defaultReader?.address == "button@kindle.com" && save.isHidden &&
+                   picker.imagePosition == .noImage && save.frame.contains(status.frame) &&
+                   status.intrinsicContentSize.width <= status.frame.width && field.frame.maxX < status.frame.minX,
+                   "Подтверждение занимает место кнопки и не перекрывает адрес")
+        let deadline = Date().addingTimeInterval(2.6)
+        while !status.isHidden && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        try expect(status.isHidden && !picker.isHidden && picker.imagePosition == .imageOnly &&
+                   field.frame.maxX <= picker.frame.minX, "После подтверждения возвращается стрелка")
+        menu.performActionForItem(at: menu.numberOfItems - 1)
+        guard let draft = field.currentEditor() as? NSTextView else { throw TestFailure(message: "Нет редактора") }
+        try expect(controller.control(field, textView: draft, doCommandBy: #selector(NSResponder.cancelOperation(_:))) &&
+                   save.isHidden && !picker.isHidden && field.stringValue == "button@kindle.com",
+                   "Esc возвращает сохранённый адрес и стрелку")
         try expect(KindleReader.accepts("reader+test@free.kindle.com") &&
                    !KindleReader.accepts("@kindle.com") && !KindleReader.accepts("a..b@kindle.com") &&
                    !KindleReader.accepts("reader@kindle") && !KindleReader.accepts("reader@fakekindle.com"),
@@ -1718,15 +3074,15 @@ struct KindleTests {
         let labels = footer.subviews.compactMap { $0 as? NSTextField }
         guard let title = labels.first(where: { $0.stringValue == "Поддержите автора приложения" }),
               let message = labels.first(where: {
-                  $0.stringValue.replacingOccurrences(of: "\n", with: " ") == "Если отправлять книги стало проще, буду рада твоей поддержке на"
+                  $0.stringValue.replacingOccurrences(of: "\n", with: " ") == "Если отправлять книги стало проще, буду рада твоей поддержке."
               }) else {
             throw TestFailure(message: "Подписи блока поддержки не найдены")
         }
         try expect(labels.count == 2 && !footer.subviews.contains { $0 is NSImageView } &&
                    title.font == .systemFont(ofSize: 16, weight: .semibold),
                    "В блоке поддержки нужны только заголовок и пояснение без сердечка")
-        try expect(title.frame.maxY - qrSpace.frame.maxY == 3.5 && message.frame.maxY < title.frame.minY,
-                   "Заголовок выровнен по верху QR-кода, а новая фраза находится ниже")
+        try expect(qrSpace.frame.width == 96 && qrSpace.frame.midY == footer.bounds.midY && message.frame.maxY < title.frame.minY,
+                   "QR центрирован в блоке, пояснение ниже заголовка")
         try expect(title.intrinsicContentSize.width <= title.frame.width &&
                    title.intrinsicContentSize.height <= title.frame.height && title.frame.maxX < qrSpace.frame.minX,
                    "Заголовок поддержки должен целиком помещаться в одну строку слева от QR-кода")
@@ -1743,7 +3099,7 @@ struct KindleTests {
             controller.window?.setContentSize(NSSize(width: width, height: content.bounds.height))
             content.layoutSubtreeIfNeeded()
             try expect(footer.frame.width == width - 56 && title.frame.minY > message.frame.maxY &&
-                       message.frame.minY > 0 && footer.frame.height <= 131,
+                       message.frame.minY > 0 && footer.frame.height == 152,
                        "На каждой ширине обе подписи должны помещаться в компактный блок")
             for label in [title, message] {
                 let size = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: 1000))
@@ -1762,7 +3118,7 @@ struct KindleTests {
             .black: 0xFFFFFF, .graphite: 0xE4E6EB, .ube: 0x534078, .fig: 0xF7DBE6,
             .raspberry: 0xFFE2ED, .matcha: 0x425C36, .jade: 0xD7FFF4, .seaglass: 0x245C52, .alpine: 0x305878
         ]
-        for theme in KindleTheme.allCases {
+        for theme in interfaceThemes {
             KindleTheme.current = theme
             let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: true)
             guard let root = controller.window?.contentView,
@@ -1775,7 +3131,7 @@ struct KindleTests {
                   let data = context.data else { throw TestFailure(message: "Нет переключателя языка или Почты") }
             guard let window = controller.window,
                   let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: {
-                      $0.title == localized("Как пользоваться приложением?", "How do I use the app?")
+                      $0.title == localized("Инструкция", "Guide")
                   }) else { throw TestFailure(message: "Нет ссылки на инструкцию") }
             window.animationBehavior = .none
             window.orderFront(nil)
@@ -1792,7 +3148,7 @@ struct KindleTests {
             let arrowColor = KindleInterface.guideArrowColor(for: theme).usingColorSpace(.sRGB)
             let headerColor = guide.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
             try expect(hint.fillColor.usingColorSpace(.sRGB) == theme.background.usingColorSpace(.sRGB) &&
-                       arrow.contentTintColor?.usingColorSpace(.sRGB) == arrowColor && links.count == 5 &&
+                       arrow.contentTintColor?.usingColorSpace(.sRGB) == arrowColor && links.count == 6 &&
                        links.allSatisfy {
                            let color = $0.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
                            return color?.usingColorSpace(.sRGB) == headerColor?.usingColorSpace(.sRGB)
@@ -1807,7 +3163,7 @@ struct KindleTests {
             let expected = [base.redComponent, base.greenComponent, base.blueComponent].map { Int(($0 * 255).rounded()) }
             guard let glyph = top.subviews.first as? NSImageView else { throw TestFailure(message: "Нет значка возврата") }
             try expect(glyph.image === arrow.image && glyph.contentTintColor?.usingColorSpace(.sRGB) == arrowColor &&
-                       glyph.frame.size == arrow.frame.size, "Одинаковый размер, символ и цвет шевронов во всех темах")
+                       glyph.frame.size == arrow.frame.size, "Одинаковый размер, символ и цвет шевронов в активном оформлении")
             do {
                 context.clear(CGRect(x: 0, y: 0, width: 144, height: 24))
                 NSGraphicsContext.saveGraphicsState()
@@ -1908,7 +3264,7 @@ struct KindleTests {
                 let outline = (0..<3).map { Int(pixels[top + $0]) }
                 let inside = (0..<3).map { Int(pixels[top + context.bytesPerRow + $0]) }
                 try expect(outline == rgb(44) && outline == swatchOutline && inside == background,
-                           "Контуры выбранного цвета, тумблера и языка должны совпадать во всех темах")
+                           "Контуры выбранного цвета, тумблера и языка должны совпадать в активном оформлении")
                 try expect(rgb(active) == background && rgb(110) == background && rgb(127) == white && rgb(88 - active) == [255, 255, 255] &&
                            (link.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.usingColorSpace(.sRGB) == theme.accent,
                            "Фон сегмента и тумблера должен совпадать с образцом темы, а ссылка — с акцентом в теме \(theme.rawValue)")
@@ -1916,7 +3272,7 @@ struct KindleTests {
         }
     }
 
-    private static func inlineDonationLink(_ directory: URL) throws {
+    private static func donationLinkLayout(_ directory: URL) throws {
         defer { AppLanguage.current = .russian }
         for language in AppLanguage.allCases {
             AppLanguage.current = language
@@ -1932,38 +3288,36 @@ struct KindleTests {
                   }) else { throw TestFailure(message: "Не найден текст поддержки") }
             guard let header = root.subviews.first(where: { $0.identifier?.rawValue == "HeaderBackground" }),
                   let heading = root.subviews.compactMap({ $0 as? NSTextField }).first,
-                  let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title.hasSuffix("?") }) else {
+                  let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Инструкция", "Guide") }) else {
                 throw TestFailure(message: "Отсутствует шапка")
             }
             let inset: CGFloat = language == .english ? 2 : 0
-            try expect(header.frame.height == 121 - inset && header.frame.maxY - heading.frame.maxY == 44 &&
-                       guide.frame.minY - header.frame.minY == 18 + inset &&
-                       guide.frame.maxY - heading.frame.minY == 2 * inset,
+            try expect(header.frame.height == 121 - inset && header.frame.maxY - heading.frame.maxY == 35 &&
+                       heading.frame.minY - guide.frame.maxY == (language == .english ? 0.5 : 0),
                        "Интервал заголовок-ссылка должен сохраняться при увеличении полей шапки")
             let expected = language == .russian
-                ? "Если отправлять книги стало проще, буду рада твоей поддержке на Boosty ↗"
-                : "If sending books is easier now, I’d love your support on Boosty ↗"
+                ? "Если отправлять книги стало проще, буду рада твоей поддержке. Сказать спасибо на Boosty ↗"
+                : "If sending books is easier now, I’d love your support Say thanks on Boosty ↗"
             for width: CGFloat in [488, 410, 360, 488] {
                 window.setContentSize(NSSize(width: width, height: root.frame.height))
                 root.layoutSubtreeIfNeeded()
-                if width == 488 {
-                    try expect(abs(qr.frame.minY - 30) <= 1 && abs(footer.bounds.maxY - qr.frame.maxY - 30) <= 1,
-                               "У блока поддержки должно быть около 30 пунктов над QR и под ним")
-                }
+                try expect(qr.frame.width == 96 && qr.frame.minY == 28 && footer.bounds.maxY - qr.frame.maxY == 28,
+                           "QR сохраняет размер и центрирование при смене языка и ширины окна")
                 let phrase = (message.stringValue + " " + link.attributedTitle.string)
                     .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-                try expect(phrase == expected && link.attributedTitle.string == "Boosty ↗" &&
+                try expect(phrase == expected && link.attributedTitle.string.hasSuffix("Boosty ↗") &&
                            link.attributedTitle.size().width <= link.frame.width && link.frame.maxX < qr.frame.minX &&
-                           abs(link.frame.minY - message.frame.minY) <= 2 && footer.bounds.contains(link.frame),
-                           "Ссылка и стрелка должны завершать фразу на одной строке")
+                           link.frame.minX == message.frame.minX && message.frame.minY - link.frame.maxY == 12 &&
+                           footer.bounds.contains(message.frame) && footer.bounds.contains(link.frame),
+                           "Ссылка со стрелкой должна идти отдельной строкой")
                 let title = footer.subviews.compactMap { $0 as? NSTextField }.first { $0 !== message }
                 try expect(title?.font == .systemFont(ofSize: 16, weight: .semibold) &&
+                           (title?.frame.minY ?? 0) - message.frame.maxY == 12 &&
                            qr.frame.maxX == footer.bounds.maxX &&
                            footer.convert(qr.frame, to: root).maxX == addressForm(in: root)?.frame.maxX,
                            "Заголовок поддержки 16 пт semibold, правый край матрицы совпадает с краем полей")
                 try expect(qr.frame.width == qr.frame.height && footer.bounds.contains(qr.frame) &&
-                           abs(qr.frame.minY - link.frame.minY - 2.5) <= 0.5 &&
-                           (3...4.5).contains((title?.frame.maxY ?? 0) - qr.frame.maxY) &&
+                           (title?.frame.maxX ?? .infinity) < qr.frame.minX &&
                            qr.frame.minX - link.frame.maxX >= qr.frame.width * 4 / 33,
                            "Матрица QR должна быть выровнена по тексту и сохранять белое поле")
                 for x in [link.frame.minX + 5, link.frame.maxX - 5] {
@@ -2021,7 +3375,7 @@ struct KindleTests {
         let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: true,
                                               donationImage: image)
         guard let content = controller.window?.contentView,
-              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Как пользоваться приложением?" }),
+              let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Инструкция" }),
               let qr = content.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton }).first(where: {
                   $0.accessibilityLabel() == "QR-код для поддержки автора"
               }),
@@ -2029,8 +3383,8 @@ struct KindleTests {
             throw TestFailure(message: "Оба элемента для перехода на Boosty должны быть доступны в порядке Tab")
         }
         try expect(link.frame.maxX < qr.frame.minX && qr.image === image && link.accessibilityRole() == .link,
-                   "Ссылка должна находиться в тексте слева от QR-кода")
-        try expect(link.attributedTitle.string == "Boosty ↗" && link.image == nil,
+                   "Ссылка должна находиться под текстом слева от QR-кода")
+        try expect(link.attributedTitle.string == "Сказать спасибо на Boosty ↗" && link.image == nil,
                    "Стрелка должна входить в ту же ссылку без точки")
         final class CursorProbe: DonationButton {
             var regions: [(NSRect, NSCursor)] = []
@@ -2048,10 +3402,11 @@ struct KindleTests {
         }
         for button in [guide, link] {
             let attributes = button.attributedTitle.attributes(at: 0, effectiveRange: nil)
-            try expect(attributes[.font] as? NSFont == .systemFont(ofSize: button === guide ? 12 : 14) &&
+            try expect(attributes[.font] as? NSFont == .systemFont(ofSize: 14) &&
                        attributes[.underlineStyle] as? Int == NSUnderlineStyle.single.rawValue &&
+                       (button !== link || button.attributedTitle.attribute(.underlineStyle, at: button.attributedTitle.length - 1, effectiveRange: nil) == nil) &&
                        (attributes[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB) == link.contentTintColor?.usingColorSpace(.sRGB),
-                       "Обе ссылки должны быть подчёркнуты, цвет и размер должны соответствовать теме и тексту")
+                       "Обе ссылки подчёркнуты до стрелки, обе ссылки сохраняют цвет и размер")
         }
         var openedURLs: [URL] = []
         controller.openExternalURL = { url in
@@ -2091,7 +3446,7 @@ struct KindleTests {
     private static func systemAppearance(_ directory: URL) throws {
         var darkSpark: NSColor?
         defer { KindleTheme.current = .matcha }
-        for theme in KindleTheme.allCases {
+        for theme in interfaceThemes {
             KindleTheme.current = theme
             let settings = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
             guard let window = settings.window, let root = window.contentView,
@@ -2118,13 +3473,13 @@ struct KindleTests {
                     if mode == .darkAqua {
                         // Sample the centre of the largest spark in design 04.
                         let spark = (0..<bitmap.pixelsWide).compactMap {
-                            bitmap.colorAt(x: $0, y: bitmap.pixelsHigh * 85 / 121)?.usingColorSpace(.sRGB)
+                            bitmap.colorAt(x: $0, y: bitmap.pixelsHigh * 79 / 121)?.usingColorSpace(.sRGB)
                         }.max { $0.redComponent < $1.redComponent }
                         guard let spark else { return }
                         if darkSpark == nil { darkSpark = spark }
                         let channels = [spark.redComponent, spark.greenComponent, spark.blueComponent]
                         valid = spark == darkSpark && (channels.max()! - channels.min()!) < 0.02 &&
-                            (0.17...0.25).contains(spark.redComponent - top.redComponent) &&
+                            (0.17...0.25).contains((spark.redComponent - top.redComponent) / 0.5525) &&
                             body.redComponent < 0.2 && text.redComponent > 0.8 &&
                             top.redComponent > body.redComponent && top.redComponent < 0.25 &&
                             abs(top.redComponent - top.greenComponent) < 0.01
@@ -2170,7 +3525,7 @@ struct KindleTests {
 
     private static func systemHelpBackground(_ directory: URL) throws {
         defer { KindleTheme.current = .matcha }
-        for theme in KindleTheme.allCases {
+        for theme in interfaceThemes {
             KindleTheme.current = theme
             let settings = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
             guard let view = settings.helpContent("Подсказка", width: 294)?.view,
@@ -2279,7 +3634,7 @@ struct KindleTests {
                   let header = root.subviews.first(where: { $0.identifier?.rawValue == "HeaderBackground" }),
                   let form = addressForm(in: root),
                   let address = form.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable }),
-                  let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title.hasSuffix("?") }) else {
+                  let guide = root.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Инструкция", "Guide") }) else {
                 throw TestFailure(message: "Нужны шапка, инструкция и адреса")
             }
             root.layoutSubtreeIfNeeded()
@@ -2306,18 +3661,18 @@ struct KindleTests {
     private static func finderSplitCommand(_ directory: URL) throws {
         let books = try (1...22).map { try makeFile(directory, name: "book-\($0).epub", bytes: 10_000_000) }
         let single = FinderSendCommand(urls: Array(books.prefix(1)))
-        try expect(single.isEnabled && !single.selection.split && single.title == "Drop2Read",
+        try expect(single.isEnabled && !single.selection.split && single.title == "Отправить в Kindle",
                    "Для одного письма основной пункт должен остаться обычным")
         for (count, label) in [(2, "2 письма"), (5, "5 писем"), (11, "11 писем"), (21, "21 письмо"), (22, "22 письма")] {
             let selected = Array(books.prefix(count))
             let command = FinderSendCommand(urls: selected)
-            try expect(command.isEnabled && command.title == "Drop2Read (\(label))" &&
+            try expect(command.isEnabled && command.title == "Отправить в Kindle (\(label))" &&
                        command.selection.split && command.selection.urls == selected && command.selection.readerID == nil,
                        "Основная команда должна разбивать подборку для читалки по умолчанию")
         }
         let oversized = try makeFile(directory, name: "oversized.epub", bytes: 18_000_001)
         let blocked = FinderSendCommand(urls: [books[0], oversized])
-        try expect(!blocked.isEnabled && !blocked.selection.split && blocked.title == "Drop2Read (файл больше 18 МБ)",
+        try expect(!blocked.isEnabled && !blocked.selection.split && blocked.title == "Отправить в Kindle (файл больше 18 МБ)",
                    "Один слишком большой файл должен блокировать отправку и показывать причину")
     }
 
@@ -2327,7 +3682,7 @@ struct KindleTests {
         let target = NSApplication.shared
         let send = #selector(NSApplication.hide(_:))
         let menu = command.makeMenu(target: target, send: send, selectionTag: 17)
-        try expect(menu.numberOfItems == 1 && menu.items.first?.title == "Drop2Read" &&
+        try expect(menu.numberOfItems == 1 && menu.items.first?.title == "Отправить в Kindle" &&
                    menu.items.first?.action == send && menu.items.first?.isEnabled == true &&
                    menu.items.first?.tag == 17,
                    "Меню должно содержать только команду отправки с сохранённым тегом")
@@ -2352,7 +3707,7 @@ struct KindleTests {
                                "Без выделения скрыть команду и забыть тег предыдущей книги")
                 }
                 let mixed = commands.menu(for: kind, urls: [file, unsupported], target: target, send: send)
-                let title = localized("Drop2Read (неверный формат файлов)", "Drop2Read (invalid file format)")
+                let title = localized("Отправить в Kindle (неверный формат файлов)", "Send to Kindle (invalid file format)")
                 try expect(mixed?.numberOfItems == 1 && mixed?.items.first?.isEnabled == false &&
                            mixed?.items.first?.title == title && mixed?.items.first?.toolTip == nil,
                            "При неверном формате оставить только отключённую команду без подсказки")
@@ -2384,7 +3739,7 @@ struct KindleTests {
         let oversized = try makeFile(directory, name: "large.pdf", bytes: 18_000_001)
         for language in AppLanguage.allCases {
             AppLanguage.current = language
-            let title = localized("Drop2Read (неверный формат файлов)", "Drop2Read (invalid file format)")
+            let title = localized("Отправить в Kindle (неверный формат файлов)", "Send to Kindle (invalid file format)")
             for selection in invalid.map({ [$0] }) + [[good] + invalid, invalid + [good], [good, next, invalid[0]], [oversized, invalid[0]]] {
                 let bad = selection.filter { invalid.contains($0) }
                 let plan = KindleSelection.plan(for: selection)
@@ -2414,14 +3769,17 @@ struct KindleTests {
                        "Проверка адреса недоступной читалки")
             let unknown = SendNotice(.unknown)
             try expect(unknown.title == (ru ? "Не удалось подтвердить отправку" : "Couldn’t confirm sending") &&
-                       unknown.details == (ru ? "Проверь папку «Отправленные» в «Почте»." : "Check the Sent mailbox in Mail."),
-                       "Неизвестный результат без подтверждённых писем")
+                       unknown.details.contains(ru ? "Исходящие" : "Outbox") &&
+                       unknown.details.contains(ru ? "Отправленные" : "Sent") &&
+                       unknown.details.contains(ru ? "могло уйти" : "may have been sent"), "Avoid duplicate sends")
+            try expect(MailDeliveryStatus.unconfirmed.mailAdvice == unknown.details &&
+                       MailDeliveryStatus.sent.mailAdvice == nil && MailDeliveryStatus.handedOff.mailAdvice == nil &&
+                       MailDeliveryStatus.outbox.mailAdvice?.contains(ru ? "Исходящие" : "Outbox") == true &&
+                       MailDeliveryStatus.notSent.mailAdvice?.contains("Kindle") == true, "Status-specific recovery")
             try expect(SendNotice(.permission).details.contains(ru ? "Автоматизация" : "Automation"), "Доступ к Почте")
-            for reason in [SendNotice.Reason.filesChanged, .selectionTooLarge] {
-                let notice = SendNotice(reason)
-                try expect(notice.title == failed.title && notice.details == failed.details,
-                           "До передачи писем ошибки выбора должны совпадать с общей ошибкой")
-            }
+            try expect(SendNotice(.filesChanged).details.contains("Finder") &&
+                       SendNotice(.selectionTooLarge).details.contains(ru ? "меньше" : "fewer") &&
+                       SendNotice(.fileTooLarge).details.contains(ru ? "18 МБ" : "18 MB"), "File selection recovery")
             for (accepted, total) in [(1, 3), (2, 5), (11, 12)] {
                 let title = ru ? "«Почта» приняла \(accepted) из \(total) писем" : "Mail accepted \(accepted) of \(total) emails"
                 let details = ru
@@ -2479,8 +3837,8 @@ struct KindleTests {
         var commands = FinderMenuSelections()
         for language in AppLanguage.allCases {
             AppLanguage.current = language
-            let unavailable = "Drop2Read"
-            let oversized = localized("Drop2Read (файл больше 18 МБ)", "Drop2Read (file larger than 18 MB)")
+            let unavailable = localized("Отправить в Kindle", "Send to Kindle")
+            let oversized = localized("Отправить в Kindle (файл больше 18 МБ)", "Send to Kindle (file larger than 18 MB)")
             for invalid in [directory, empty, missing, link, remote, large, directory.appendingPathComponent("gone")] {
                 for urls in [[invalid], [book, invalid]] {
                     let plan = KindleSelection.plan(for: urls)
@@ -2665,10 +4023,20 @@ struct KindleTests {
     }
 
     private static func lateReceipt(_ directory: URL) throws {
+        var check = MailDeliveryReport(expected: 1)
+        for snapshot: [MailDeliveryReport.State] in [[], [.pending], [.outbox], [.conflict], [.copy], [.copy]] {
+            check.record(snapshot)
+            try expect(check.visibleResult(partialFailure: false) == nil, "No alert for unresolved sends")
+        }
+        check.record([.copy])
+        try expect(check.visibleResult(partialFailure: false) == .sent &&
+                   check.visibleResult(partialFailure: true) == nil, "Only complete batches show success")
+        check.record([.rejected])
+        try expect(check.visibleResult(partialFailure: false) == .notSent, "Explicit failure is visible")
         for receipt in [MailDeliveryReport.State.sent, .rejected] {
             var report = MailDeliveryReport(expected: 1)
             for _ in 0..<8 { report.record([.copy]) }
-            try expect(report.hasStableCopies && !report.finished && !report.canCloseMail, "Копия не завершает ожидание")
+            try expect(report.hasStableCopies && report.finished && report.canCloseMail, "Не ждём квитанцию после отправки")
             report.record([receipt])
             try expect(report.finished && report.canCloseMail == (receipt == .sent), "Учесть поздний отчёт")
         }
@@ -2694,7 +4062,7 @@ struct KindleTests {
         delivery.record([.pending, .sent])
         try expect(!delivery.isSent, "Нельзя объединять частичные ответы разных проверок")
         for _ in 0..<3 { delivery.record([.copy, .copy]) }
-        try expect(!delivery.finished && !delivery.canCloseMail && !delivery.isSent, "Копия не означает успех")
+        try expect(delivery.finished && delivery.canCloseMail && delivery.isSent, "Все копии в Отправленных")
         delivery.record([.sent, .sent])
         try expect(delivery.isSent && delivery.canCloseMail, "Все письма подтверждены")
         delivery.record([.rejected, .sent])
@@ -2707,21 +4075,17 @@ struct KindleTests {
                    MailAutomation.Submission.result("queued") == .queued &&
                    MailAutomation.Submission.result(nil) == .unknown &&
                    MailAutomation.Submission.result("sent") == .unknown, "Ответ на send не подтверждает успех")
-        var items = [MailTracking(recipient: "reader@kindle.com")]
-        func read(_ row: String) -> [MailDeliveryReport.State] {
-            let code = "return {{\"\(items[0].subject)\", \(row)}}"
-            guard let reply = NSAppleScript(source: code)?.executeAndReturnError(nil) else { return [] }
-            return MailAutomation.decodeSnapshot(reply, for: &items)
+        var single = MailAutomation.Batch(expected: 1)
+        try expect(single.record(.queued) && single.complete, "Mail acceptance immediately confirms submission")
+        var batch = MailAutomation.Batch(expected: 2)
+        try expect(batch.record(.queued) && !batch.complete, "Partial acceptance cannot show Sent")
+        try expect(batch.record(.queued) && batch.complete, "Last accepted message shows Sent")
+        for reply in [MailAutomation.Submission.rejected, .unknown] {
+            var failed = MailAutomation.Batch(expected: 2)
+            try expect(failed.record(.queued) && !failed.record(reply) && !failed.complete &&
+                       !failed.record(.queued) && failed.accepted == 1, "Do not retry or report success after an ambiguous or failed send")
         }
-        try expect(read("1, 1, 0, true, \"abc@example.org\"") == [.conflict] &&
-                   read("1, 0, 1, true, \"\"") == [.conflict] &&
-                   read("2, 0, 0, true, \"\"") == [.conflict] &&
-                   read("1, 0, 0, false, \"\"") == [.conflict] &&
-                   read("0, 1, 0, true, \"\"") == [.outbox] &&
-                   read("1, 0, 0, true, \"abc@example.org\"") == [.copy] &&
-                   read("1, 0, 0, true, \"other@example.org\"") == [.conflict] &&
-                   read("1, 0") == [.conflict] && items.first?.messageID == "abc@example.org",
-                   "Проверяем все папки, адрес, формат и идентификатор")
+        try expect(!MailAutomation.Batch(expected: 0).complete, "An empty batch cannot show Sent")
     }
 
     private static func lateReports(_ directory: URL) throws {

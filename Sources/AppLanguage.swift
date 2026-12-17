@@ -7,7 +7,7 @@ enum AppLanguage: String, CaseIterable {
     // Each process loads its own copy. Finder refreshes it when building a menu.
     static var current: AppLanguage = .russian
 
-    var finderCommand: String { "Drop2Read" }
+    var finderCommand: String { text("Отправить в Kindle", "Send to Kindle") }
     var name: String { self == .russian ? "Русский" : "English" }
     var locale: Locale { Locale(identifier: self == .russian ? "ru_RU" : "en_US") }
 
