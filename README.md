@@ -1,15 +1,31 @@
 # Drop2Read
 
-Выдели книги в Finder, нажми правой кнопкой и выбери **«Drop2Read»**. Приложение само отправит их через «Почту» на Mac.
+**Книги на Kindle в два клика.** Выдели книги в Finder, нажми на них правой кнопкой мыши и выбери **«Отправить в Kindle»**. Drop2Read прикрепит файлы к письму и отправит их в фоне через «Почту» на Mac.
 
-**[Скачать для Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/latest)** · [Сайт](https://escapism-commits.github.io/Drop2Read/) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+**[Скачать для Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg)** · [Сайт](https://escapism-commits.github.io/Drop2Read/) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
 
-macOS 15+ · Apple Silicon и Intel · Русский и английский
+macOS 15 и новее · Apple Silicon и Intel · Русский и английский
 
-### Перед первой отправкой
+## Как начать
 
-1. Открой DMG и перетащи приложение в «Программы». У сборки локальная подпись. [Если macOS блокирует запуск](https://support.apple.com/ru-ru/102445).
-2. В приложении укажи адрес Kindle и выбери отправителя из «Почты». Добавь его в [список разрешённых адресов Amazon](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H).
-3. Включи «Drop2Read» в настройках Finder. При первой отправке разреши доступ к «Почте».
+1. **Установи приложение.** Открой скачанный DMG и перетащи Drop2Read в «Программы».
+2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
+3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**.
 
-[Подробное руководство и сборка](GUIDE.md) · [Сообщить об ошибке](https://github.com/escapism-commits/Drop2Read/issues) · [Поддержать на Boosty](https://boosty.to/its_too_much/donate) · [GPLv3](LICENSE)
+[Подробная инструкция](GUIDE.md) · [Если Mac блокирует запуск](GUIDE.md#launch)
+
+## А если книг много?
+
+Выдели сразу всю подборку. Если для неё понадобится несколько писем, Drop2Read покажет их количество в меню Finder и сам распределит файлы по письмам.
+
+В одном письме может быть до 25 файлов общим размером до 18 МБ. Отдельный файл тоже должен укладываться в 18 МБ. [Какие форматы поддерживаются](GUIDE.md#files)
+
+## Нужна помощь?
+
+Если на каком-то шаге возникла проблема, открой [канал в Telegram](https://t.me/its_too_much), нажми на значок сообщения и напиши разработчику. Об ошибке можно сообщить и [на GitHub](https://github.com/escapism-commits/Drop2Read/issues).
+
+Drop2Read — бесплатное приложение с открытым исходным кодом и лицензией [GPLv3](LICENSE). Если отправлять книги стало проще, можно сказать спасибо разработчику [на Boosty](https://boosty.to/its_too_much/donate).
+
+[Сборка из исходников и тесты](GUIDE.md#build) · [Конфиденциальность](GUIDE.md#privacy)
+
+Независимый проект, не связанный с Amazon.
