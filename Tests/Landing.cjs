@@ -72,7 +72,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(page.includes('<div class="selected">' + command + '</div>'));
   assert(page.includes(language === 'ru' ? 'работает из России' : 'works from Russia'));
   if (language === 'en') assert(!/[а-яё]/i.test(page));
-  for (const link of ['./', 'en.html', '/releases/latest']) {
+  for (const link of ['./', 'en.html']) {
     assert(page.includes(link + '"'), link);
   }
   assert(page.includes('<small>macOS 15+</small>'));
@@ -127,10 +127,11 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(nav.includes('href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener"'));
   assert(!page.includes('/stargazers') && !page.includes('id="stars"'));
   assert(!page.includes('github.js'));
-  const links = [...page.matchAll(/href="([^"]+\/releases\/latest)"/g)].map(m => m[1]);
-  assert.equal(links.length, 1);
-  assert(!nav.includes(links[0]));
-  assert(page.includes('class="cta" href="' + links[0] + '"'));
+  const installer = 'https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg';
+  assert(page.includes('class="cta" href="' + installer + '"'));
+  assert(!nav.includes(installer));
+  assert(page.split('<footer ')[1].includes('/releases/tag/v1.12.1'));
+  assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.12.1</a>'));
   assert(!/forks|followers|Подписчики автора|Форки/i.test(page));
   const footer = page.split('<footer ')[1];
   assert(!page.includes('href="https://github.com/escapism-commits"'));
