@@ -34,6 +34,10 @@ def test(root, server):
     event = root / 'event'
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     assert info['SURequireSignedFeed'] and info['SUVerifyUpdateBeforeExtraction']
+    # Without these declarations macOS falls back to English for Sparkle alerts.
+    assert info['CFBundleDevelopmentRegion'] == 'en'
+    assert {'en', 'ru'}.issubset(info['CFBundleLocalizations'])
+    assert (app / 'Contents/Frameworks/Sparkle.framework/Resources/ru.lproj').is_dir()
     assert info['SUFeedURL'].startswith('https://')
     # No user-facing document types, URL handlers or Finder extensions.
     info = {k:v for k,v in info.items() if k.startswith('SU') or k in (
