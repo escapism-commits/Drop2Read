@@ -1,17 +1,23 @@
-# Drop2Read 1.12.1
+# Drop2Read 1.13.0
 
-**Сборка 224 · macOS 15 и новее · Apple Silicon и Intel**
+**Build 229 · macOS 15+ · Apple silicon and Intel**
 
-Скачай **Drop2Read-1.12.1-224.dmg** и перенеси Drop2Read в «Программы». Если приложение уже установлено, заверши его и замени прежнюю копию в той же папке. Извлеки образ и открой Drop2Read.
+You can now check for updates from the **Drop2Read** menu. Choose **Check for Updates…** at any time, or enable automatic checks about once a day while you use the app, including when you send books from Finder.
 
-У приложения локальная подпись. Оно не прошло нотарификацию Apple. Если macOS блокирует первый запуск, проверь источник загрузки и следуй [инструкции Apple](https://support.apple.com/ru-ru/guide/mac-help/mh40616/mac).
+Drop2Read verifies the signatures of the update feed and the installer. You decide when to install each update.
 
-## Что изменилось
+**Upgrading from 1.12.1 or earlier?** This first upgrade is manual. Quit Drop2Read, open [Drop2Read-1.13.0-229.dmg](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg) and replace the existing app in **Applications**. Eject the disk image and open Drop2Read. Your saved addresses and settings stay in place.
 
-- Пошаговая настройка помогает указать адрес Kindle, выбрать отправителя и включить расширение Finder.
-- После добавления учётной записи список отправителей обновляется автоматически. Если адрес не появился, приложение подскажет, где проверить настройки «Почты».
-- Мастер проверяет запуск расширения Finder и подсказывает, когда стоит перезапустить Finder.
-- Если удалить последний адрес Kindle, адрес отправителя сохранится.
-- «Отправлено» означает, что «Почта» приняла письмо к отправке. Книга может появиться в библиотеке Kindle позже. Drop2Read больше не проверяет папки почтового ящика для подтверждения отправки.
+The app is locally signed and has not been notarized by Apple. [Installation help](https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.md#launch) · [Update settings](https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.md#updates)
 
-Исходный код доступен в архиве Drop2Read-1.12.1-source.zip по лицензии GPL-3.0-only. Контрольные суммы установщика и архива находятся в SHA256SUMS.txt.
+---
+
+**Сборка 229 · macOS 15 и новее · Apple Silicon и Intel**
+
+Теперь обновления можно проверять прямо в меню **Drop2Read**. Выбери **«Проверить обновления…»** или включи автоматическую проверку. Она запускается примерно раз в сутки, когда ты пользуешься приложением, в том числе при отправке книг через Finder.
+
+Drop2Read проверяет подписи ленты обновлений и установщика. Ты решаешь, когда установить новую версию.
+
+**Переходишь с 1.12.1 или более ранней версии?** В этот раз обнови приложение вручную. Закрой Drop2Read, открой [Drop2Read-1.13.0-229.dmg](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg) и замени прежнюю копию в «Программах». Извлеки образ и открой Drop2Read. Адреса и настройки сохранятся.
+
+У приложения локальная подпись. Оно не прошло нотарификацию Apple. [Если Mac блокирует запуск](https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.ru.md#launch) · [Настройки обновлений](https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.ru.md#updates)

@@ -9,7 +9,7 @@ Set up Drop2Read once, then send books straight from Finder, even when the Drop2
 <a id="install"></a>
 ## Install Drop2Read
 
-1. [Download Drop2Read for Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg). You’ll need macOS 15 or later on a Mac with Apple silicon or an Intel processor.
+1. [Download Drop2Read for Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg). You’ll need macOS 15 or later on a Mac with Apple silicon or an Intel processor.
 2. Open the downloaded DMG and drag Drop2Read to **Applications**.
 3. Eject the disk image and open Drop2Read from Applications.
 
@@ -131,7 +131,7 @@ Open the [Telegram channel](https://t.me/its_too_much), tap the message icon, an
 <a id="updates"></a>
 ## Updates
 
-In-app updates are available from version 1.13.0. If you have 1.12.1 or earlier, [download 1.13.0 from GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) once it’s released and install it manually. After that, you can update from within Drop2Read.
+In-app updates are available from version 1.13.0. If you have 1.12.1 or earlier, [download 1.13.0 from GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) and install it manually. After that, you can update from within Drop2Read.
 
 Five seconds after the **Setup complete** screen appears, Drop2Read asks whether to check for updates automatically. If you quit sooner, it asks the next time you open settings or after your first successful send from Finder, once the **Sent** notification disappears.
 
@@ -195,7 +195,7 @@ To create a DMG, you’ll need Python 3 and the two libraries listed in `Packagi
   source "$work/env/bin/activate"
   python3 -m pip install -r Packaging/requirements.txt
   zsh ./build.sh "$work/Drop2Read.app"
-  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.12.1-224.dmg"
+  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.13.0-229.dmg"
 )
 ```
 

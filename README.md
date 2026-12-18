@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg"><img src=".github/media/download-en.svg" alt="Download for Mac" width="236"></a><br>
+  <a href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg"><img src=".github/media/download-en.svg" alt="Download for Mac" width="236"></a><br>
   <sub>Free · macOS 15+ · Apple silicon and Intel</sub>
 </p>
 
@@ -31,7 +31,7 @@ Select one or more books in Finder, right-click, and choose **Send to Kindle**. 
 2. **Set it up once.** Open Drop2Read. The Setup Wizard helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
 3. **Send your first book.** If macOS asks for access to the folder containing your books, grant access. You can close the Drop2Read window and still send books from Finder.
 
-[If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
+[If macOS blocks the app](GUIDE.md#launch) · [Updates](GUIDE.md#updates) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 
 ## Sending several books at once?
 

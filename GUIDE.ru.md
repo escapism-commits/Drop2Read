@@ -9,7 +9,7 @@
 <a id="install"></a>
 ## Установка
 
-1. [Скачай Drop2Read для Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg). Нужна macOS 15 или новее. Подойдут Mac с процессорами Apple Silicon и Intel.
+1. [Скачай Drop2Read для Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg). Нужна macOS 15 или новее. Подойдут Mac с процессорами Apple Silicon и Intel.
 2. Открой скачанный DMG и перетащи Drop2Read в **«Программы»**.
 3. Извлеки образ и запусти Drop2Read из папки «Программы».
 
@@ -131,7 +131,7 @@ Drop2Read создаст письмо в «Почте», прикрепит фа
 <a id="updates"></a>
 ## Обновления
 
-Проверка обновлений доступна с версии 1.13.0. Если у тебя версия 1.12.1 или более ранняя, после выхода 1.13.0 [скачай её с GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) и установи вручную. Дальше обновляться можно прямо в приложении.
+Проверка обновлений доступна с версии 1.13.0. Если у тебя версия 1.12.1 или более ранняя, [скачай 1.13.0 с GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) и установи вручную. Дальше обновляться можно прямо в приложении.
 
 Через 5 секунд после появления экрана «Настройка завершена» Drop2Read предложит проверять обновления автоматически. Если закрыть приложение раньше, вопрос появится при следующем открытии настроек или после первой успешной отправки через Finder, когда исчезнет уведомление «Отправлено».
 
@@ -195,7 +195,7 @@ zsh ./test.sh --build
   source "$work/env/bin/activate"
   python3 -m pip install -r Packaging/requirements.txt
   zsh ./build.sh "$work/Drop2Read.app"
-  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.12.1-224.dmg"
+  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.13.0-229.dmg"
 )
 ```
 
