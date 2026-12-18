@@ -6,8 +6,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://escapism-commits.github.io/Drop2Read/</link>
     <description>Stable updates for Drop2Read on macOS</description>
     <sparkle:bundleIdentifier>local.sendtokindle</sparkle:bundleIdentifier>
+    <item>
+      <title>Drop2Read 1.13.0</title>
+      <sparkle:version>229</sparkle:version>
+      <sparkle:shortVersionString>1.13.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg" length="3809554" type="application/octet-stream" sparkle:edSignature="ekcoedE0TejD8m0qRyKBySY0nsTsxyTxlayiNTiOSNlsHJU7gVOCKqjrBz5x1U360Wz6d5POBl7lB3jYJLqOAA=="></enclosure>
+    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: MsRYstMHsAg47IZrxUWGO6/2WwN9FSG4cy3VRsUjIDky3WQkiePmcE8gyvKF7OheKiRCUqSIdLzsQD+ueMVIAQ==
-length: 647
+edSignature: up0a2zO3QIaBH2MuG0AGOsw2IxhrRWSOBkl2J3dmE6B2LfGJVi4RwF3zGoZNYEk/h1Nmv2zLgFQTdURFa+hCDA==
+length: 1188
 -->
