@@ -21,11 +21,15 @@
 
 </div>
 
+## How it works
+
+Select one or more books in Finder, right-click, and choose **Send to Kindle**. Drop2Read creates an email in Apple Mail, attaches the files, and sends them to your Kindle address. It all happens in the background.
+
 ## Get started
 
 1. **Install Drop2Read.** Open the downloaded DMG and drag Drop2Read to Applications.
 2. **Set it up once.** Open Drop2Read. The Setup Wizard helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
-3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. Drop2Read sends the book through Apple Mail in the background, even when the Drop2Read window is closed.
+3. **Send your first book.** If macOS asks for access to the folder containing your books, grant access. You can close the Drop2Read window and still send books from Finder.
 
 [If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 
