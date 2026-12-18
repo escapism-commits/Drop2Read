@@ -16,9 +16,9 @@ assert.throws(() => countDownloads([[{ assets: [asset('test.dmg', null)] }]]), /
 const read = file => fs.readFileSync('docs/' + file, 'utf8');
 const script = read('github.js');
 const css = read('style.css');
-assert.deepEqual(css.match(/--section-space:[^;}]+/g), ['--section-space:56px']);
+assert.deepEqual(css.match(/--section-space:[^;}]+/g), ['--section-space:64px']);
 assert.doesNotMatch(css, /(?:\.steps|\.faq|#start|#faq)\{[^}]*padding-(?:top|bottom):/);
-assert(css.includes('#flight[width]{display:block;transform:scale(.7)}'));
+assert(css.includes('#flight[width]{display:block}'));
 assert(css.includes('.hero{padding-block:32px 16px}'));
 assert.match(css, /\.wrap\{width:min\(1120px,88%\);margin:auto\}/);
 assert.match(css, /\.faq \.wrap\{[^}]*grid-template-columns:repeat\(3,1fr\)/);
@@ -56,7 +56,7 @@ assert.match(css, /\.landscape>:is\(\.distance,\.ridge,\.treeline,\.woods\)\{\s*
 assert(css.includes('border-bottom:32px solid transparent'));
 for (const page of ['index.html', 'en.html']) {
   assert.match(read(page), /<svg id="flight" aria-hidden="true"/);
-  assert.match(read(page), /<script src="flight.js" defer>/);
+  assert.match(read(page), /<script src="flight\.js\?v=2" defer>/);
 }
 const flight = read('flight.js');
 new vm.Script(flight);
@@ -92,7 +92,9 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   });
   assert.equal(svg.width, width);
   const curves = route.d.split('C').slice(1).map(s => s.trim().split(/\s+/).map(Number));
-  const k = Math.min(.94, width / 580 + .08);
+  const k = Math.min(.78, width / 580 + .08);
+  // The loop reaches 44 units above center. Allow 45 more for the rotated nose.
+  assert(44*k + 45*(.8*k) <= 64, 'Plane fits between the two sections');
   const [crest, trough] = curves;
   const lift = 20*k - crest[5];
   const waveHeight = lift / k;

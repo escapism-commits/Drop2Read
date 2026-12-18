@@ -4,7 +4,7 @@
  --text-body:17px;
  --text-lead:21px;
  --underline-offset:4px;
- --section-space:56px;
+ --section-space:64px;
 }
 @media(max-width:1000px){
  :root{--text-lead:20px}
@@ -195,8 +195,7 @@ h2{position:relative;left:-.04em}
 
 #faq{position:relative}
 #flight {display:none;position:absolute;top:-80px;z-index:2;left:0;pointer-events:none;overflow:hidden}
-/* Fit the 160px flight inside the two 56px section paddings. */
-#flight[width]{display:block;transform:scale(.7)}
+#flight[width]{display:block}
 #plane{filter:drop-shadow(0 3px 2px rgb(52 78 39/.09))}
 #route{fill:none;stroke:#527046;stroke-width:1.55;stroke-linecap:round;opacity:.46}
 @media(prefers-reduced-motion:reduce){#route{display:none}}

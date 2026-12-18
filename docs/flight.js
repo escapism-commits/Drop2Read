@@ -8,7 +8,7 @@
 
   function layout() {
     const w = document.documentElement.clientWidth;
-    const k = Math.min(.94, w / 580 + .08);
+    const k = Math.min(.78, w / 580 + .08);
     const bounds = steps.getBoundingClientRect();
     scale = .8 * k;
     // Keep even the nose inside the step columns when fading in and out.
