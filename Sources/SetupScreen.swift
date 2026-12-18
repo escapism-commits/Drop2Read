@@ -51,7 +51,23 @@ struct SetupProgress {
     static let key = "Drop2ReadSetupPage"
     static let pairsKey = "ManuallyConfirmedKindlePairs"
     var finished: Bool { store.integer(forKey: Self.key) == SetupPage.ready.rawValue }
-    func save(_ page: SetupPage) { store.set(page.rawValue, forKey: Self.key) }
+    private static let promptKey = "Drop2ReadPendingUpdatePrompt"
+
+    func save(_ page: SetupPage) {
+        // Persist before the five-second wait, including when the app quits via Cmd-Q.
+        if page == .ready && !finished && store.object(forKey: "SUEnableAutomaticChecks") == nil {
+            store.set(true, forKey: Self.promptKey)
+        }
+        store.set(page.rawValue, forKey: Self.key)
+    }
+
+    var hasPendingUpdatePrompt: Bool {
+        finished && store.bool(forKey: Self.promptKey) && store.object(forKey: "SUEnableAutomaticChecks") == nil
+    }
+
+    func didStartUpdatePrompt() {
+        store.removeObject(forKey: Self.promptKey)
+    }
 
     func approved(_ pair: [String]) -> Bool {
         (store.array(forKey: Self.pairsKey) as? [[String]] ?? []).contains(pair)

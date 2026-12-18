@@ -947,6 +947,7 @@ struct KindleTests {
             ("Высота настроек после возобновления мастера на Amazon", settingsAfterSetup),
             ("Переход с финала без смещения шапки", settingsRevealLayout),
             ("Запрос обновлений через пять секунд после настройки", updatePromptTiming),
+            ("Отложенный запрос обновлений после закрытия мастера", deferredFinderPrompt),
             ("Все шаги при ручном повторе, фокус Finder и выход", manualSetupReview),
             ("Рамки полей после анимации шага", setupFieldBorders),
             ("Подтверждение и отмена отложенной отправки", onboarding),
@@ -1220,6 +1221,29 @@ struct KindleTests {
         }
     }
 
+    private static func deferredFinderPrompt(_ directory: URL) throws {
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let setup = SetupProgress(store: store)
+        setup.save(.finder)
+        try expect(!setup.hasPendingUpdatePrompt, "Never ask during setup")
+        setup.save(.ready)
+        let nextLaunch = SetupProgress(store: UserDefaults(suiteName: suite)!)
+        try expect(nextLaunch.hasPendingUpdatePrompt, "Early quit must preserve the unanswered prompt")
+        for choice in [false, true] {
+            store.set(choice, forKey: "SUEnableAutomaticChecks")
+            try expect(!nextLaunch.hasPendingUpdatePrompt, "Both Sparkle choices suppress another prompt")
+        }
+        store.removeObject(forKey: "SUEnableAutomaticChecks")
+        nextLaunch.didStartUpdatePrompt()
+        nextLaunch.save(.ready)
+        try expect(!nextLaunch.hasPendingUpdatePrompt, "Replaying setup must not rearm the prompt")
+        store.removePersistentDomain(forName: suite)
+        store.set(SetupPage.ready.rawValue, forKey: SetupProgress.key)
+        try expect(!setup.hasPendingUpdatePrompt, "Existing installations have no interrupted setup prompt")
+    }
+
     private static func updatePromptTiming(_ directory: URL) throws {
         let suite = UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
@@ -1261,6 +1285,7 @@ struct KindleTests {
         let closed = make("closed")
         closed.setupScreen?.advance?()
         closed.close()
+        try expect(progress.hasPendingUpdatePrompt, "Closing during the delay leaves a Finder fallback")
         progress.save(.finder)
         let pending = make("pending")
         defer { pending.close() }
@@ -1837,7 +1862,8 @@ struct KindleTests {
         let wizardText = localized(
             "Мастер проведёт по всем четырём шагам. Чтобы пройти их ещё раз, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
             "The wizard guides you through all four steps. To go through them again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place.")
-        let contents = [about, wizard] + titles
+        let updates = localized("Обновления", "Updates")
+        let contents = [about, wizard] + titles + [updates]
         let introduction = localized("Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Отправить в Kindle» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
                                      "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Send to Kindle” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
         try expect(plainGuide(text.string).hasPrefix(about + "\n" + introduction + "\n"), "Введение должно объяснять выбор команды Finder")
@@ -1849,11 +1875,11 @@ struct KindleTests {
         let limitParagraph = localized(
             "Обрати внимание: в одном письме можно отправить до \(files) общим размером до \(total). Если книги не поместятся в одно письмо, приложение распределит их по нескольким письмам. Finder покажет число писем рядом с командой. Файл больше \(total) отправить нельзя.",
             "You can send up to \(files) per email with a combined size of up to \(total). If the books don’t fit in one email, the app splits them across several emails. Finder shows the number of emails next to the command. Individual files over \(total) can’t be sent.")
-        try expect(plainGuide(text.string).hasSuffix("\n" + limitParagraph),
+        try expect(plainGuide(text.string).contains("\n" + limitParagraph + "\n" + updates + "\n"),
                    "Лимиты, разбиение и размер одного файла должны быть одним абзацем")
         try expect(links.map { plainGuide($0.attributedTitle.string) } == contents &&
                    links.allSatisfy { !$0.isBordered && scroll.documentVisibleRect.contains($0.frame) },
-                   "В оглавлении должно быть ровно шесть ссылок")
+                   "В оглавлении должно быть семь ссылок, включая обновления")
         try expect(labels.map { $0.stringValue } == [manual, localized("Отправка", "Sending")] &&
                    labels.allSatisfy { $0.textColor == .labelColor && $0.font == .systemFont(ofSize: 13, weight: .semibold) &&
                        !$0.isSelectable && $0.action == nil } &&
@@ -1933,7 +1959,12 @@ struct KindleTests {
         try expect(boxes.count == 3, "Нужны подсказки для двух адресов и разрешений")
         let examples = document.subviews.compactMap { $0 as? NSImageView }.sorted { $0.frame.minY < $1.frame.minY }
         try expect(examples.count == 3, "Нужны два снимка адресов и пример настройки Finder")
-        let sectionTitles = [manual, localized("Отправка", "Sending"), about, wizard]
+        let sectionTitles = [manual, localized("Отправка", "Sending"), about, wizard, updates]
+        let updateText = plainGuide(storage.string).components(separatedBy: "\n" + updates + "\n").last ?? ""
+        try expect([AppLanguage.current.checkUpdatesCommand, AppLanguage.current.automaticUpdatesCommand,
+                    localized("Через 5 секунд", "Five seconds"), localized("успешной отправки через Finder", "successful send from Finder"),
+                    localized("раз в сутки", "once a day")].allSatisfy { updateText.contains($0) },
+                   "Explain consent, Finder fallback and both update menu commands")
         let guideBody = plainGuide(storage.string)
         var offset = 0
         for line in guideBody.components(separatedBy: "\n") {
@@ -1949,6 +1980,9 @@ struct KindleTests {
             var accents: [String] = []
             let field = localized("Адрес отправителя", "Sender address")
             if line == wizardText { accents = [wizardPath] }
+            if line.contains(AppLanguage.current.checkUpdatesCommand) {
+                accents = [AppLanguage.current.checkUpdatesCommand, AppLanguage.current.automaticUpdatesCommand]
+            }
             if line.hasPrefix(introduction) { accents = [AppLanguage.current.finderCommand] }
             let kindleSection = localized("Адрес электронной почты Kindle", "Send to Kindle Email")
             if line.contains(kindleSection) { accents = [kindleSection] }
@@ -2148,7 +2182,7 @@ struct KindleTests {
         let fixedTitle = title.frame
         let fixedClose = close.frame
         for (index, link) in links.enumerated() {
-            try expect(abs(link.frame.midX - link.attributedTitle.size().width / 2 - (index < 2 ? 0 : 16)) <= 0.5 &&
+            try expect(abs(link.frame.midX - link.attributedTitle.size().width / 2 - (sectionTitles.contains(contents[index]) ? 0 : 16)) <= 0.5 &&
                        (index == 0 || link.frame.minY >= links[index - 1].frame.maxY) &&
                        link.accessibilityRole() == .link && link.acceptsFirstResponder &&
                        link.frame.maxX <= document.bounds.maxX && link.image == nil &&
@@ -2168,7 +2202,7 @@ struct KindleTests {
             try expect(arrow.isHidden == (visible.maxY >= document.bounds.maxY - 0.5) && topButton.isHidden != arrow.isHidden,
                        "После перехода шеврон должен учитывать оставшийся текст")
             if index == contents.count - 1 {
-                try expect(arrow.isHidden && !topButton.isHidden, "В конце ограничений нужен возврат к оглавлению")
+                try expect(arrow.isHidden && !topButton.isHidden, "В конце инструкции нужен возврат к оглавлению")
             }
             try expect(visible.minY > divider.frame.midY && rect.minY >= visible.minY - 1 &&
                        rect.maxY <= visible.maxY && (rect.minY - visible.minY < 8 || visible.maxY >= document.bounds.maxY - 1) &&
@@ -3221,7 +3255,7 @@ struct KindleTests {
             let arrowColor = KindleInterface.guideArrowColor(for: theme).usingColorSpace(.sRGB)
             let headerColor = guide.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
             try expect(hint.fillColor.usingColorSpace(.sRGB) == theme.background.usingColorSpace(.sRGB) &&
-                       arrow.contentTintColor?.usingColorSpace(.sRGB) == arrowColor && links.count == 6 &&
+                       arrow.contentTintColor?.usingColorSpace(.sRGB) == arrowColor && links.count == 7 &&
                        links.allSatisfy {
                            let color = $0.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
                            return color?.usingColorSpace(.sRGB) == headerColor?.usingColorSpace(.sRGB)

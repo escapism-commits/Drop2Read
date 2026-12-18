@@ -12,8 +12,15 @@ final class Probe: NSObject, SPUUserDriver {
     }
 
     func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {
-        Self.report("unexpected consent prompt")
-        exit(1)
+        guard CommandLine.arguments.contains("--deferred") else {
+            Self.report("unexpected consent prompt")
+            exit(1)
+        }
+        let allow = CommandLine.arguments.contains("--allow")
+        Self.report("prompt")
+        DispatchQueue.main.async {
+            reply(SUUpdatePermissionResponse(automaticUpdateChecks: allow, sendSystemProfile: false))
+        }
     }
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {}
     func showUpdateFound(with item: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
@@ -58,6 +65,25 @@ struct SparkleProbe {
             let retained = defaults.string(forKey: "sample") == "book"
             defaults.removePersistentDomain(forName: id)
             Probe.report(retained ? "relaunch 2" : "missing settings")
+            return
+        }
+        if CommandLine.arguments.contains("--deferred") {
+            let allow = CommandLine.arguments.contains("--allow")
+            defaults.removeObject(forKey: "SUEnableAutomaticChecks")
+            defaults.set(Date(), forKey: "SULastCheckTime")
+            let updates = AppUpdates(driver: Probe())
+            try updates.start(fromFinder: true)
+            precondition(!updates.isBusy)
+            updates.onIdle = {
+                guard !updates.isBusy, defaults.object(forKey: "SUEnableAutomaticChecks") != nil,
+                      defaults.bool(forKey: "SUEnableAutomaticChecks") == allow else { exit(4) }
+                Probe.report(allow ? "allowed" : "declined")
+                app.terminate(nil)
+            }
+            try updates.start(fromFinder: false)
+            precondition(updates.isBusy, "Keep Finder agent alive until the dialog opens")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(5) }
+            withExtendedLifetime(updates) { app.run() }
             return
         }
         let automatic = CommandLine.arguments.contains("--finder")

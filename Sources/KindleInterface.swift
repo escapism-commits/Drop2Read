@@ -655,6 +655,22 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             "Обрати внимание: в одном письме можно отправить до \(files) общим размером до \(total). Если книги не поместятся в одно письмо, приложение распределит их по нескольким письмам. Finder покажет число писем рядом с командой. Файл больше \(total) отправить нельзя.",
             "You can send up to \(files) per email with a combined size of up to \(total). If the books don’t fit in one email, the app splits them across several emails. Finder shows the number of emails next to the command. Individual files over \(total) can’t be sent."), emphasis: [files, total])
 
+        #if DROP2READ_SPARKLE
+        heading(localized("Обновления", "Updates"), section: true)
+        let check = AppLanguage.current.checkUpdatesCommand
+        let automatic = AppLanguage.current.automaticUpdatesCommand
+        paragraph(localized(
+            "Через 5 секунд после появления экрана «Настройка завершена» Drop2Read предложит проверять обновления автоматически. Если закрыть приложение раньше, вопрос появится при следующем открытии настроек или после первой успешной отправки через Finder.",
+            "Five seconds after the Setup complete screen appears, Drop2Read asks whether to check for updates automatically. If you quit sooner, it asks the next time you open settings or after your first successful send from Finder."))
+        paragraph(localized(
+            "Для ручной проверки выбери в меню Drop2Read пункт «\(check)». Чтобы изменить свой выбор, включи или отключи «\(automatic)» в том же меню.",
+            "In the Drop2Read menu, choose “\(check)” to check now. To change your preference, turn “\(automatic)” on or off in the same menu."),
+            emphasis: [check, automatic])
+        paragraph(localized(
+            "При включённой автопроверке Drop2Read ищет обновления примерно раз в сутки во время работы. Ты решаешь, когда их установить.",
+            "With automatic checks on, Drop2Read looks for updates about once a day while in use. You decide when to install them."))
+        #endif
+
         text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1))
         return (text, headings, hints, examples)
     }

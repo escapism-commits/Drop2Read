@@ -16,6 +16,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         if let menu = NSApp.mainMenu?.items.first?.submenu { updates.attachMenu(menu) }
     }
     private var quitAfterSending = false
+    private var completedFinderSend = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard processingSelections else { return .terminateNow }
@@ -25,8 +26,10 @@ final class KindleApp: NSObject, NSApplicationDelegate {
 
     private func startUpdates(fromFinder: Bool) {
         updates.onIdle = { [weak self] in self?.terminateIfIdle() }
-        do { try updates.start(fromFinder: fromFinder) }
-        catch { NSLog("Sparkle failed to start: %@", error.localizedDescription) }
+        do {
+            try updates.start(fromFinder: fromFinder)
+            if !fromFinder { setup.didStartUpdatePrompt() }
+        } catch { NSLog("Sparkle failed to start: %@", error.localizedDescription) }
     }
     #endif
 
@@ -144,6 +147,12 @@ final class KindleApp: NSObject, NSApplicationDelegate {
     private func terminateIfIdle() {
         guard settingsWindow == nil, !processingSelections, dismissStatus == nil else { return }
         #if DROP2READ_SPARKLE
+        // The success banner can be replaced by another queued send. Wait until
+        // both the queue and banner are gone before showing the permission dialog.
+        if completedFinderSend && setup.hasPendingUpdatePrompt {
+            completedFinderSend = false
+            startUpdates(fromFinder: false)
+        }
         guard !updates.isBusy else { return }
         #endif
         NSApp.terminate(nil)
@@ -272,7 +281,12 @@ final class KindleApp: NSObject, NSApplicationDelegate {
                     return accepted > 0
                 }
             }
-            if submission.complete { showAccepted(using: mail) }
+            if submission.complete {
+                #if DROP2READ_SPARKLE
+                completedFinderSend = true
+                #endif
+                showAccepted(using: mail)
+            }
         } catch {
             let code = (error as? MailAutomation.Failure)?.code
             statusPanel?.orderOut(nil)

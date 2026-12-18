@@ -4,7 +4,7 @@
 
 Set up Drop2Read once, then send books straight from Finder, even when the Drop2Read window is closed.
 
-[Installation](#install) · [Setup](#setup) · [Your first book](#send) · [Formats and limits](#files) · [App settings](#settings) · [Build from source](#build)
+[Installation](#install) · [Setup](#setup) · [Your first book](#send) · [Formats and limits](#files) · [App settings](#settings) · [Updates](#updates) · [Build from source](#build)
 
 <a id="install"></a>
 ## Install Drop2Read
@@ -128,14 +128,24 @@ Open Drop2Read from Applications to change your settings. You can also click **O
 
 Open the [Telegram channel](https://t.me/its_too_much), tap the message icon, and tell the developer which step you’re stuck on. You can also [report a bug on GitHub](https://github.com/escapism-commits/Drop2Read/issues). Hide personal email addresses and book titles in any screenshots you share.
 
+<a id="updates"></a>
+## Updates
+
+In-app updates are available from version 1.13.0. If you have 1.12.1 or earlier, [download 1.13.0 from GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) once it’s released and install it manually. After that, you can update from within Drop2Read.
+
+Five seconds after the **Setup complete** screen appears, Drop2Read asks whether to check for updates automatically. If you quit sooner, it asks the next time you open settings or after your first successful send from Finder, once the **Sent** notification disappears.
+
+- To check now, choose **Drop2Read → Check for Updates…**.
+- To change your preference, turn **Drop2Read → Automatically Check for Updates** on or off. With automatic checks on, Drop2Read checks about once a day while in use, including when you send from Finder.
+
+When a new version is available, click **Install Update**. Once the download finishes, click **Install and Relaunch**. Your saved addresses and settings will stay in place.
+
 <a id="privacy"></a>
 ## Privacy
 
 Drop2Read stores your settings and email addresses on your Mac. It temporarily saves file paths to pass your selection from Finder to the app. It doesn’t ask for your email or Amazon passwords, keep a history of books you send, or collect analytics.
 
 Your files pass through your email provider’s servers and Amazon’s servers. Drop2Read uses Mail’s response when you send an email to display the **Sent** status. It doesn’t search your mailbox folders for delivery confirmations.
-
-Starting with version 1.13.0, choose **Drop2Read → Check for Updates…** to check manually. If you enable automatic checks, Drop2Read checks for updates about once a day while in use, including when you send from Finder. You can change this in the Drop2Read menu. Installation requires your confirmation.
 
 Sparkle checks GitHub Pages for a signed update feed and downloads installers from GitHub Releases. These requests include standard network and version information. Your email addresses and the names and contents of your books are not included.
 

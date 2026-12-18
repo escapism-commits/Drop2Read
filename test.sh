@@ -71,7 +71,8 @@ if [[ "${1:-}" == "--build" ]]; then
         print "SKIP Проверка DMG требует Packaging/requirements.txt"
     fi
 else
-    xcrun swiftc -module-cache-path "$module_cache" \
+    # Exercise the guide shown in official Sparkle builds without starting an updater.
+    xcrun swiftc -D DROP2READ_SPARKLE -module-cache-path "$module_cache" \
         Sources/Selection.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/FinderRequest.swift Sources/FinderAction.swift Sources/MailDelivery.swift Sources/SendHistory.swift Sources/MailAutomation.swift \
         Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift \
         Tests/KindleTests.swift -o "$scratch/kindle-tests"

@@ -55,6 +55,24 @@ def test(root, server):
         run('codesign','--force','--sign','-',path)
         run('codesign','--verify','--deep','--strict',path)
 
+    def check_permission():
+        # Use the same first-launch configuration as the real Finder agent.
+        assert info.pop('SUEnableAutomaticChecks') is False
+        assert info['SUPromptUserOnFirstLaunch']
+        make(host, 1)
+        for args, result in [([], 'declined'), (['--allow'], 'allowed')]:
+            event.unlink(missing_ok=True)
+            subprocess.run([host / 'Contents/MacOS/Probe', '--deferred', *args], timeout=12, check=True)
+            assert event.read_text() == result
+            print('Sparkle: deferred prompt', result, flush=True)
+        subprocess.run(['defaults','delete',uid],check=True)
+        shutil.rmtree(host)
+        info['SUEnableAutomaticChecks'] = False
+
+    try:
+        check_permission()
+    finally:
+        subprocess.run(['defaults','delete',uid],stderr=subprocess.DEVNULL)
     make(host, 1)
     image = root / 'Update.dmg'
     with tempfile.TemporaryDirectory(dir=root) as folder:
