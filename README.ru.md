@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Книги на Kindle в два клика.</strong><br>
   Быстрая альтернатива Send&nbsp;to&nbsp;Kindle для&nbsp;macOS.<br>
-  0,1&nbsp;секунды<sup><a href="https://escapism-commits.github.io/Drop2Read/#timing" title="Как измеряли время">*</a></sup> до&nbsp;уютного вечера.
+  0,1&nbsp;секунды до&nbsp;уютного вечера.
 </p>
 
 <p align="center">

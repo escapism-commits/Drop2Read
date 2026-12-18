@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Send books to your Kindle in two clicks.</strong><br>
   A fast alternative to Send&nbsp;to&nbsp;Kindle for&nbsp;macOS.<br>
-  0.1&nbsp;seconds<sup><a href="https://escapism-commits.github.io/Drop2Read/en.html#timing" title="How we measured the time">*</a></sup> to a cozy evening.
+  0.1&nbsp;seconds to a cozy evening.
 </p>
 
 <p align="center">
