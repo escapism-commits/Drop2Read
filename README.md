@@ -4,7 +4,8 @@
 
 <p align="center">
   <strong>Send books to your Kindle in two clicks.</strong><br>
-  Right-click in Finder and choose <strong>Send to Kindle</strong>. Apple Mail sends your books in the background.
+  A fast alternative to Send&nbsp;to&nbsp;Kindle for&nbsp;macOS.<br>
+  0.1&nbsp;seconds<sup><a href="https://escapism-commits.github.io/Drop2Read/en.html#timing" title="How we measured the time">*</a></sup> to a cozy evening.
 </p>
 
 <p align="center">
@@ -24,7 +25,7 @@
 
 1. **Install Drop2Read.** Open the downloaded DMG and drag Drop2Read to Applications.
 2. **Set it up once.** Open Drop2Read. The Setup Wizard helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
-3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. You can do this even when the Drop2Read window is closed.
+3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. Drop2Read sends the book through Apple Mail in the background, even when the Drop2Read window is closed.
 
 [If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 

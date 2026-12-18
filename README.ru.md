@@ -4,7 +4,8 @@
 
 <p align="center">
   <strong>Книги на Kindle в два клика.</strong><br>
-  Выбери «Отправить в Kindle» в меню Finder. Книги уйдут в фоне через «Почту» на Mac.
+  Быстрая альтернатива Send&nbsp;to&nbsp;Kindle для&nbsp;macOS.<br>
+  0,1&nbsp;секунды<sup><a href="https://escapism-commits.github.io/Drop2Read/#timing" title="Как измеряли время">*</a></sup> до&nbsp;уютного вечера.
 </p>
 
 <p align="center">
@@ -24,7 +25,7 @@
 
 1. **Установи приложение.** Открой скачанный DMG и перетащи Drop2Read в «Программы».
 2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
-3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**.
+3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**. Drop2Read отправит книгу в фоне через «Почту» на Mac.
 
 [Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Частые вопросы](https://escapism-commits.github.io/Drop2Read/#faq)
 
