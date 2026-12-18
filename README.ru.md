@@ -17,7 +17,7 @@
 
 <div align="center">
 
-[Сайт](https://escapism-commits.github.io/Drop2Read/) · [Подробная инструкция](GUIDE.ru.md) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+[Сайт](https://escapism-commits.github.io/Drop2Read/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_website) · [Подробная инструкция](GUIDE.ru.md) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
 
 </div>
 
@@ -31,7 +31,7 @@
 2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
 3. **Отправь первую книгу.** Если macOS запросит доступ к папке с книгами, разреши его. Окно Drop2Read можно закрыть — команда в Finder останется доступна.
 
-[Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Обновления](GUIDE.ru.md#updates) · [Частые вопросы](https://escapism-commits.github.io/Drop2Read/#faq)
+[Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Обновления](GUIDE.ru.md#updates) · [Частые вопросы](https://escapism-commits.github.io/Drop2Read/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_faq#faq)
 
 ## А если книг много?
 
