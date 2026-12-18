@@ -29,9 +29,9 @@ for (const [layer, drift] of Object.entries(layers)) {
   assert(read('hills.svg').includes('#' + layer + ':target ~ .' + layer));
   assert(read('hills.svg').includes('class="layer ' + layer + '"'));
 }
-for (const page of ['index.html', 'en.html']) {
+for (const page of ['index.html', 'en/index.html']) {
   const html = read(page);
-  assert(html.includes('<img src="hills.svg?v=3" alt="">'));
+  assert(html.includes('<img src="' + (page.startsWith('en/') ? '../' : '') + 'hills.svg?v=3" alt="">'));
   assert(html.includes(Object.keys(layers).map(n => '<div class="' + n + '"></div>').join('\n  ')));
 }
 const hills = read('hills.svg');
@@ -54,9 +54,9 @@ assert.match(css, /@media\(prefers-reduced-motion:no-preference\)[\s\S]*landscap
 assert(css.includes('landscape-scroll auto cubic-bezier(.35,.39,.68,1) both'), 'Original foreground easing');
 assert.match(css, /\.landscape>:is\(\.distance,\.ridge,\.treeline,\.woods\)\{\s*animation-timing-function:cubic-bezier\(\.24,\.56,\.58,1\)/, 'Only the four distant layers accelerate early');
 assert(css.includes('border-bottom:32px solid transparent'));
-for (const page of ['index.html', 'en.html']) {
+for (const page of ['index.html', 'en/index.html']) {
   assert.match(read(page), /<svg id="flight" aria-hidden="true"/);
-  assert.match(read(page), /<script src="flight\.js\?v=2" defer>/);
+  assert.match(read(page), /<script src="(?:\.\.\/)?flight\.js\?v=2" defer>/);
 }
 const flight = read('flight.js');
 new vm.Script(flight);
@@ -64,7 +64,7 @@ assert.match(flight, /prefers-reduced-motion/);
 assert.match(flight, /requestAnimationFrame/);
 
 // Sample the production scroll handler, including the reverse pass.
-for (const page of ['index.html', 'en.html']) {
+for (const page of ['index.html', 'en/index.html']) {
   assert.match(read(page), /<section class="faq" id="faq">\s*<svg id="flight"/);
   assert.equal(read(page).split('id="flight"').length, 2);
   assert.match(read(page), /<path id="route"\s*\/>/);
@@ -194,7 +194,7 @@ assert(css.includes('.brand{gap:10px;font-size:var(--text-lead);font-weight:650;
 assert(css.includes('header .brand,footer .brand{font-size:var(--text-body)}'));
 const navStyle = css.match(/header nav\s*\{([^}]*)\}/)[1];
 assert.match(navStyle, /font-weight:\s*400\b/, 'Header links use regular weight');
-for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
+for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   const html = read(file);
   assert.equal((html.match(/class="brand"/g) || []).length, 2);
   const page = html.replaceAll('&nbsp;', ' ');
@@ -205,7 +205,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   for (const [anchor, href] of page.matchAll(/<a [^>]*href="([^"]+)"[^>]*>/g)) {
     if (href.startsWith('https://')) {
       assert(anchor.includes('target="_blank"') && anchor.includes('rel="noopener"'), href);
-    } else if (href.startsWith('#') || href === './' || href === 'en.html') {
+    } else if (href.startsWith('#') || href === './' || href === 'en/' || href === '../') {
       assert(!anchor.includes('target="_blank"'), href);
     }
   }
@@ -219,7 +219,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert.equal(page.match(/book\.epub/g)?.length, 2);
   assert(!page.includes('Книга.epub'));
   assert.equal(page.split('>Drop2Read</a>').length, 3);
-  const url = 'https://escapism-commits.github.io/Drop2Read/' + (language === 'ru' ? '' : 'en.html');
+  const url = 'https://escapism-commits.github.io/Drop2Read/' + (language === 'ru' ? '' : 'en/');
   const titles = [...html.matchAll(/<title>([^<]+)<\/title>/g)];
   const descriptions = [...html.matchAll(/<meta name="description" content="([^"]+)">/g)];
   assert.equal(titles.length, 1);
@@ -232,7 +232,7 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(page.match(/role="img" aria-label="([^"]+)"/)[1].includes(command));
   assert(page.includes('<div class="selected">' + command + '</div>'));
   if (language === 'en') assert(!/[а-яё]/i.test(page));
-  for (const link of ['./', 'en.html']) {
+  for (const link of (language === 'ru' ? ['./','en/'] : ['../','./'])) {
     assert(page.includes(link + '"'), link);
   }
   assert(page.includes('<small>macOS 15+</small>'));
@@ -375,3 +375,42 @@ async function counts(payload) {
   assert.equal(await counts(null), null);
   console.log('PASS Landing pages and GitHub counters');
 })().catch(err => { console.error(err); process.exitCode = 1; });
+
+for (const language of ['ru', 'en']) {
+  const page = read(language === 'ru' ? 'index.html' : 'en/index.html');
+  assert.equal(page.split('analytics.js"').length, 2);
+  for (const mark of ['id="analytics"', 'id="analytics-settings"', 'data-allow', 'data-deny']) assert(page.includes(mark));
+  for (const saved of [null, 'no', 'yes']) {
+    const calls = [], controls = {}, scripts = [];
+    const select = name => controls[name] ||= {querySelector: select, addEventListener(type, fn) { this[type] = fn; }};
+    const location = { origin: 'https://escapism-commits.github.io', pathname: language === 'ru' ? '/Drop2Read/' : '/Drop2Read/en/', reload() {} };
+    const window = {ym: (...args) => calls.push(args)};
+    vm.runInNewContext(read('analytics.js'), {
+      window, location, navigator: {}, localStorage: {getItem: () => saved, setItem() {}},
+      document: {querySelector: select, documentElement: {lang:language}, createElement: () => ({}),
+        head: {appendChild: s => scripts.push(s.src)}}
+    });
+    if (saved !== 'yes') {
+      assert.equal(scripts.length, 0);
+      select('[data-deny]').onclick();
+      assert.equal(calls.length, 0);
+      select('[data-allow]').onclick();
+    }
+    assert.deepEqual(scripts, ['https://mc.yandex.ru/metrika/tag.js?id=115199052']);
+    assert.equal(calls[0][2].webvisor, false);
+    select('a.cta').click();
+    assert.equal(calls[1][2], 'download_mac');
+    assert.equal(calls[1][3].language, language);
+    select('[data-deny]').onclick();
+    select('a.cta').click();
+    assert.deepEqual(calls.map(c => c[1]), ['init','reachGoal','destruct']);
+  }
+}
+
+const redirect = read('en.html');
+assert(!redirect.includes('analytics.js'));
+let destination;
+vm.runInNewContext(redirect.split('<script>')[1].split('</script>')[0], {
+  location: {search:'?utm_source=github', hash:'#faq', replace: url => destination = url}
+});
+assert.equal(destination, 'en/?utm_source=github#faq');
