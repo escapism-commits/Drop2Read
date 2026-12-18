@@ -16,8 +16,9 @@ assert.throws(() => countDownloads([[{ assets: [asset('test.dmg', null)] }]]), /
 const read = file => fs.readFileSync('docs/' + file, 'utf8');
 const script = read('github.js');
 const css = read('style.css');
-assert(css.includes('.steps,.faq{padding-top:56px}'));
-assert.doesNotMatch(css.replace('.steps,.faq{padding-top:56px}', ''), /(?:\.steps|\.faq|#start|#faq)\{[^}]*padding-top:/);
+assert.deepEqual(css.match(/--section-space:[^;}]+/g), ['--section-space:56px']);
+assert.doesNotMatch(css, /(?:\.steps|\.faq|#start|#faq)\{[^}]*padding-(?:top|bottom):/);
+assert(css.includes('#flight[width]{display:block;transform:scale(.7)}'));
 assert(css.includes('.hero{padding-block:32px 16px}'));
 assert.match(css, /\.wrap\{width:min\(1120px,88%\);margin:auto\}/);
 assert.match(css, /\.faq \.wrap\{[^}]*grid-template-columns:repeat\(3,1fr\)/);
