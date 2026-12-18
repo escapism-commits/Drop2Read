@@ -1,31 +1,35 @@
 # Drop2Read
 
-**Книги на Kindle в два клика.** Выдели книги в Finder, нажми на них правой кнопкой мыши и выбери **«Отправить в Kindle»**. Drop2Read прикрепит файлы к письму и отправит их в фоне через «Почту» на Mac.
+**English** · [Русский](README.ru.md)
 
-**[Скачать для Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg)** · [Сайт](https://escapism-commits.github.io/Drop2Read/) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+**Send books to your Kindle in two clicks.** Select one or more books in Finder, right-click, and choose **Send to Kindle**. Drop2Read uses Apple Mail to send the files in the background.
 
-macOS 15 и новее · Apple Silicon и Intel · Русский и английский
+**[Download for Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg)** · [Website](https://escapism-commits.github.io/Drop2Read/en.html) · [What’s new](https://github.com/escapism-commits/Drop2Read/releases/latest)
 
-## Как начать
+macOS 15 or later · Apple silicon and Intel · English and Russian
 
-1. **Установи приложение.** Открой скачанный DMG и перетащи Drop2Read в «Программы».
-2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
-3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**.
+## Get started
 
-[Подробная инструкция](GUIDE.md) · [Если Mac блокирует запуск](GUIDE.md#launch)
+1. **Install Drop2Read.** Open the downloaded DMG and drag Drop2Read to Applications.
+2. **Set it up once.** Open Drop2Read. The setup assistant helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
+3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. You can do this even when the Drop2Read window is closed.
 
-## А если книг много?
+[What to do if macOS blocks the app](https://escapism-commits.github.io/Drop2Read/en.html#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 
-Выдели сразу всю подборку. Если для неё понадобится несколько писем, Drop2Read покажет их количество в меню Finder и сам распределит файлы по письмам.
+## Sending several books at once?
 
-В одном письме может быть до 25 файлов общим размером до 18 МБ. Отдельный файл тоже должен укладываться в 18 МБ. [Какие форматы поддерживаются](GUIDE.md#files)
+Select them all in Finder. If they won’t fit in one email, the Finder menu shows how many emails it will take. Drop2Read splits the files across those emails automatically.
 
-## Нужна помощь?
+Each email can carry up to 25 files totaling up to 18 MB. Each file must be 18 MB or smaller.
 
-Если на каком-то шаге возникла проблема, открой [канал в Telegram](https://t.me/its_too_much), нажми на значок сообщения и напиши разработчику. Об ошибке можно сообщить и [на GitHub](https://github.com/escapism-commits/Drop2Read/issues).
+**Supported formats** include EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF, and BMP.
 
-Drop2Read — бесплатное приложение с открытым исходным кодом и лицензией [GPLv3](LICENSE). Если отправлять книги стало проще, можно сказать спасибо разработчику [на Boosty](https://boosty.to/its_too_much/donate).
+## Need help?
 
-[Сборка из исходников и тесты](GUIDE.md#build) · [Конфиденциальность](GUIDE.md#privacy)
+[Report a bug on GitHub](https://github.com/escapism-commits/Drop2Read/issues) or open the [Telegram channel](https://t.me/its_too_much) and tap the message icon to contact the developer.
 
-Независимый проект, не связанный с Amazon.
+Drop2Read is free and open source under the [GPLv3](LICENSE). If it makes sending books easier for you, you can [support the developer on Boosty](https://boosty.to/its_too_much/donate).
+
+**Documentation in Russian** · [Full guide](GUIDE.md) · [Building and testing](GUIDE.md#build) · [Privacy](GUIDE.md#privacy)
+
+Drop2Read is an independent project with no affiliation with Amazon.
