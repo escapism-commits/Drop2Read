@@ -1,0 +1,43 @@
+name: Update DMG downloads
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths: ['.github/dmg-downloads.cjs', '.github/workflows/downloads.yml']
+
+permissions:
+  contents: write
+
+concurrency: dmg-downloads
+
+jobs:
+  update:
+    if: github.repository == 'escapism-commits/Drop2Read' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Count installer downloads across all published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          branch=codex/download-stats
+          file="$repo/contents/downloads.json"
+          gh api --paginate --slurp "$repo/releases?per_page=100" | node .github/dmg-downloads.cjs > "$RUNNER_TEMP/downloads.json"
+          cat "$RUNNER_TEMP/downloads.json"
+          content=$(base64 -w0 "$RUNNER_TEMP/downloads.json")
+          previous=$(gh api "$file?ref=$branch")
+          if [[ $(jq -r '.content' <<< "$previous" | tr -d '\n') != "$content" ]]; then
+            gh api --method PUT "$file" -f branch="$branch" -f message="Update DMG downloads" \
+              -f sha="$(jq -r '.sha' <<< "$previous")" -f content="$content" --silent
+          fi
