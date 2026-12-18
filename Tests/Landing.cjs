@@ -378,33 +378,29 @@ async function counts(payload) {
 
 for (const language of ['ru', 'en']) {
   const page = read(language === 'ru' ? 'index.html' : 'en/index.html');
-  assert.equal(page.split('analytics.js"').length, 2);
-  for (const mark of ['id="analytics"', 'id="analytics-settings"', 'data-allow', 'data-deny']) assert(page.includes(mark));
-  for (const saved of [null, 'no', 'yes']) {
-    const calls = [], controls = {}, scripts = [];
-    const select = name => controls[name] ||= {querySelector: select, addEventListener(type, fn) { this[type] = fn; }};
-    const location = { origin: 'https://escapism-commits.github.io', pathname: language === 'ru' ? '/Drop2Read/' : '/Drop2Read/en/', reload() {} };
-    const window = {ym: (...args) => calls.push(args)};
-    vm.runInNewContext(read('analytics.js'), {
-      window, location, navigator: {}, localStorage: {getItem: () => saved, setItem() {}},
-      document: {querySelector: select, documentElement: {lang:language}, createElement: () => ({}),
-        head: {appendChild: s => scripts.push(s.src)}}
-    });
-    if (saved !== 'yes') {
-      assert.equal(scripts.length, 0);
-      select('[data-deny]').onclick();
-      assert.equal(calls.length, 0);
-      select('[data-allow]').onclick();
+  assert.equal(page.split('analytics.js?v=2"').length, 2);
+  assert.doesNotMatch(page, /analytics-settings|data-allow|data-deny|id="analytics"/);
+  const calls = [], scripts = [];
+  let click;
+  vm.runInNewContext(read('analytics.js'), {
+    window: {ym: (...args) => calls.push(args)},
+    location: {origin: 'https://escapism-commits.github.io', pathname: language === 'ru' ? '/Drop2Read/' : '/Drop2Read/en/'},
+    document: {
+      querySelector(selector) {
+        assert.equal(selector, 'a.cta');
+        return {addEventListener(type, fn) { assert.equal(type, 'click'); click = fn; }};
+      },
+      documentElement: {lang:language}, createElement: () => ({}),
+      head: {appendChild: s => scripts.push(s.src)}
     }
-    assert.deepEqual(scripts, ['https://mc.yandex.ru/metrika/tag.js?id=115199052']);
-    assert.equal(calls[0][2].webvisor, false);
-    select('a.cta').click();
-    assert.equal(calls[1][2], 'download_mac');
-    assert.equal(calls[1][3].language, language);
-    select('[data-deny]').onclick();
-    select('a.cta').click();
-    assert.deepEqual(calls.map(c => c[1]), ['init','reachGoal','destruct']);
-  }
+  });
+  assert.deepEqual(scripts, ['https://mc.yandex.ru/metrika/tag.js?id=115199052']);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0,2), [115199052, 'init']);
+  assert.equal(calls[0][2].webvisor, false);
+  click();
+  assert.deepEqual(calls[1].slice(0,3), [115199052, 'reachGoal', 'download_mac']);
+  assert.equal(calls[1][3].language, language);
 }
 
 const redirect = read('en.html');
@@ -414,3 +410,14 @@ vm.runInNewContext(redirect.split('<script>')[1].split('</script>')[0], {
   location: {search:'?utm_source=github', hash:'#faq', replace: url => destination = url}
 });
 assert.equal(destination, 'en/?utm_source=github#faq');
+
+{
+  const storage = new Map();
+  const localStorage = {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k)};
+  for (const [pathname, hash] of [['/Drop2Read/', '#exclude-visits'], ['/Drop2Read/en/', '#faq'], ['/Drop2Read/', '']]) {
+    vm.runInNewContext(read('analytics.js'), {
+      localStorage, location: {origin:'https://escapism-commits.github.io',pathname,hash}
+    }); // Any attempt to load the tag or bind the download handler fails here.
+  }
+  assert.equal(storage.get('drop2read.excludeVisits'), '1');
+}
