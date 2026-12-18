@@ -1,12 +1,24 @@
-# Drop2Read
+<h1 align="center"><img src="docs/icon.png" width="42" align="absmiddle" alt=""> Drop2Read</h1>
 
-[English](README.md) · **Русский**
+<p align="center"><a href="README.md">English</a> · <strong>Русский</strong></p>
 
-**Книги на Kindle в два клика.** Выдели книги в Finder, нажми на них правой кнопкой мыши и выбери **«Отправить в Kindle»**. Drop2Read прикрепит файлы к письму и отправит их в фоне через «Почту» на Mac.
+<p align="center">
+  <strong>Книги на Kindle в два клика.</strong><br>
+  Выбери «Отправить в Kindle» в меню Finder. Книги уйдут в фоне через «Почту» на Mac.
+</p>
 
-**[Скачать для Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg)** · [Сайт](https://escapism-commits.github.io/Drop2Read/) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+<p align="center">
+  <a href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg"><img src=".github/media/download-ru.svg" alt="Скачать для Mac" width="236"></a><br>
+  <sub>Бесплатно · macOS 15+ · Apple Silicon и Intel</sub>
+</p>
 
-macOS 15 и новее · Apple Silicon и Intel · Русский и английский
+![Выдели файл «Эмма.epub» в Finder, нажми правой кнопкой и выбери «Отправить в Kindle». Книга появится на читалке.](.github/media/finder-ru.gif)
+
+<div align="center">
+
+[Сайт](https://escapism-commits.github.io/Drop2Read/) · [Подробная инструкция](GUIDE.ru.md) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+
+</div>
 
 ## Как начать
 
@@ -14,7 +26,7 @@ macOS 15 и новее · Apple Silicon и Intel · Русский и англи
 2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
 3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**.
 
-[Подробная инструкция](GUIDE.ru.md) · [Если Mac блокирует запуск](GUIDE.ru.md#launch)
+[Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Частые вопросы](https://escapism-commits.github.io/Drop2Read/#faq)
 
 ## А если книг много?
 
@@ -31,3 +43,5 @@ Drop2Read — бесплатное приложение с открытым ис
 [Сборка из исходников и тесты](GUIDE.ru.md#build) · [Конфиденциальность](GUIDE.ru.md#privacy)
 
 Независимый проект, не связанный с Amazon.
+
+[![Скачивания всех файлов релизов, включая исходники и контрольные суммы](https://img.shields.io/github/downloads/escapism-commits/Drop2Read/total?label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F%20%D1%84%D0%B0%D0%B9%D0%BB%D0%BE%D0%B2%20%D1%80%D0%B5%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)

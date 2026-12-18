@@ -1,20 +1,32 @@
-# Drop2Read
+<h1 align="center"><img src="docs/icon.png" width="42" align="absmiddle" alt=""> Drop2Read</h1>
 
-**English** · [Русский](README.ru.md)
+<p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
 
-**Send books to your Kindle in two clicks.** Select one or more books in Finder, right-click, and choose **Send to Kindle**. Drop2Read uses Apple Mail to send the files in the background.
+<p align="center">
+  <strong>Send books to your Kindle in two clicks.</strong><br>
+  Right-click in Finder and choose <strong>Send to Kindle</strong>. Apple Mail sends your books in the background.
+</p>
 
-**[Download for Mac ↓](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg)** · [Website](https://escapism-commits.github.io/Drop2Read/en.html) · [What’s new](https://github.com/escapism-commits/Drop2Read/releases/latest)
+<p align="center">
+  <a href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg"><img src=".github/media/download-en.svg" alt="Download for Mac" width="236"></a><br>
+  <sub>Free · macOS 15+ · Apple silicon and Intel</sub>
+</p>
 
-macOS 15 or later · Apple silicon and Intel · English and Russian
+![Select Emma.epub in Finder, right-click, and choose Send to Kindle. The book appears on the reader.](.github/media/finder-en.gif)
+
+<div align="center">
+
+[Website](https://escapism-commits.github.io/Drop2Read/en.html) · [Full guide](GUIDE.md) · [What’s new](https://github.com/escapism-commits/Drop2Read/releases/latest)
+
+</div>
 
 ## Get started
 
 1. **Install Drop2Read.** Open the downloaded DMG and drag Drop2Read to Applications.
-2. **Set it up once.** Open Drop2Read. The setup assistant helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
+2. **Set it up once.** Open Drop2Read. The Setup Wizard helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
 3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. You can do this even when the Drop2Read window is closed.
 
-[Full guide](GUIDE.md) · [If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
+[If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 
 ## Sending several books at once?
 
@@ -22,7 +34,7 @@ Select them all in Finder. If they won’t fit in one email, the Finder menu sho
 
 Each email can carry up to 25 files totaling up to 18 MB. Each file must be 18 MB or smaller.
 
-**Supported formats** include EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF, and BMP.
+[Supported formats](GUIDE.md#files) include EPUB, PDF, Word documents, and images.
 
 ## Need help?
 
@@ -33,3 +45,5 @@ Drop2Read is free and open source under the [GPLv3](LICENSE). If it makes sendin
 [Building and testing](GUIDE.md#build) · [Privacy](GUIDE.md#privacy)
 
 Drop2Read is an independent project with no affiliation with Amazon.
+
+[![Total downloads of all release files, including source archives and checksums](https://img.shields.io/github/downloads/escapism-commits/Drop2Read/total?label=Release%20file%20downloads&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)
