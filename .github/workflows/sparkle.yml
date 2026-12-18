@@ -1,0 +1,43 @@
+name: Publish signed Sparkle feed
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: drop2read-sparkle
+
+jobs:
+  publish:
+    if: github.repository == 'escapism-commits/Drop2Read' && ((github.event_name == 'release' && !github.event.release.prerelease) || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify the latest stable release and copy its signed feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY"
+          file="$base/contents/docs/appcast.xml"
+          gh api "$base/releases/latest" > "$RUNNER_TEMP/release.json"
+          asset=$(jq -er '.assets[] | select(.name == "appcast.xml") | .id' "$RUNNER_TEMP/release.json")
+          feed="$RUNNER_TEMP/appcast.xml"
+          gh api "$base/releases/assets/$asset" -H 'Accept: application/octet-stream' > "$feed"
+          node Packaging/verify-feed.cjs "$feed" "$RUNNER_TEMP/release.json"
+          if ! cmp -s docs/appcast.xml "$feed"; then
+            sha=$(git rev-parse HEAD:docs/appcast.xml)
+            gh api --method PUT "$file" -f branch=main -f sha="$sha" \
+              -f message="Update signed Sparkle feed for latest stable release" \
+              -f content="$(base64 -w0 "$feed")" --silent
+          fi
+          # Pushes with GITHUB_TOKEN do not start a branch-based Pages deployment.
+          gh api --method POST "$base/pages/builds" --silent
