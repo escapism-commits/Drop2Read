@@ -1,0 +1,61 @@
+#if DROP2READ_SPARKLE
+import Foundation
+import AppKit
+import Sparkle
+
+/// Owned by the main application. Finder hands off the selection and never loads Sparkle.
+@MainActor
+final class AppUpdates: NSObject, SPUUpdaterDelegate, NSMenuItemValidation {
+    private var updater: SPUUpdater!
+    private var started = false
+    var onIdle: (() -> Void)?
+    var isBusy: Bool { started && updater.sessionInProgress }
+
+    init(driver: SPUUserDriver? = nil) {
+        super.init()
+        let bundle = Bundle.main
+        updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle,
+                             userDriver: driver ?? SPUStandardUserDriver(hostBundle: bundle, delegate: nil), delegate: self)
+    }
+
+    /// Never prompt for permission from a transient Finder launch.
+    func start(fromFinder: Bool) throws {
+        guard !started else { return }
+        if fromFinder && !UserDefaults.standard.bool(forKey: "SUEnableAutomaticChecks") { return }
+        try updater.start()
+        started = true
+    }
+
+    func attachMenu(_ menu: NSMenu) {
+        let check = NSMenuItem(title: localized("Проверить обновления…", "Check for Updates…"),
+                               action: #selector(checkNow), keyEquivalent: "")
+        let automatic = NSMenuItem(title: localized("Проверять обновления автоматически", "Automatically Check for Updates"),
+                                   action: #selector(toggleAutomatic), keyEquivalent: "")
+        check.target = self
+        automatic.target = self
+        menu.insertItem(check, at: 1)
+        menu.insertItem(automatic, at: 2)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleAutomatic) {
+            item.state = updater.automaticallyChecksForUpdates ? .on : .off
+            return started
+        }
+        return started && updater.canCheckForUpdates
+    }
+
+    @objc func checkNow() {
+        guard started, updater.canCheckForUpdates else { return }
+        updater.checkForUpdates()
+    }
+
+    @objc private func toggleAutomatic() {
+        updater.automaticallyChecksForUpdates.toggle()
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        DispatchQueue.main.async { [weak self] in self?.onIdle?() }
+    }
+}
+#endif

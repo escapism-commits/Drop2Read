@@ -10,6 +10,26 @@ private let closeMailKey = "CloseMailAfterSending"
 
 @MainActor
 final class KindleApp: NSObject, NSApplicationDelegate {
+    #if DROP2READ_SPARKLE
+    private lazy var updates = AppUpdates()
+    func installUpdateMenu() {
+        if let menu = NSApp.mainMenu?.items.first?.submenu { updates.attachMenu(menu) }
+    }
+    private var quitAfterSending = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard processingSelections else { return .terminateNow }
+        quitAfterSending = true
+        return .terminateLater
+    }
+
+    private func startUpdates(fromFinder: Bool) {
+        updates.onIdle = { [weak self] in self?.terminateIfIdle() }
+        do { try updates.start(fromFinder: fromFinder) }
+        catch { NSLog("Sparkle failed to start: %@", error.localizedDescription) }
+    }
+    #endif
+
     private var receivedFiles = false
     private var statusPanel: NSPanel?
     private var helpStatus: MailDeliveryStatus?
@@ -78,6 +98,9 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         dismissStatus = nil
         processingSelections = true
         Task { await processSelections() }
+        #if DROP2READ_SPARKLE
+        startUpdates(fromFinder: true)
+        #endif
     }
 
     private func processSelections() async {
@@ -96,6 +119,12 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             queue.complete(accepted: accepted)
         }
         processingSelections = false
+        #if DROP2READ_SPARKLE
+        if quitAfterSending {
+            NSApp.reply(toApplicationShouldTerminate: true)
+            return
+        }
+        #endif
 
         if dismissStatus == nil { terminateIfIdle() }
     }
@@ -114,6 +143,9 @@ final class KindleApp: NSObject, NSApplicationDelegate {
 
     private func terminateIfIdle() {
         guard settingsWindow == nil, !processingSelections, dismissStatus == nil else { return }
+        #if DROP2READ_SPARKLE
+        guard !updates.isBusy else { return }
+        #endif
         NSApp.terminate(nil)
     }
 
@@ -365,6 +397,9 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             }
             AppLanguage.current = language
             installMainMenu(in: NSApp)
+            #if DROP2READ_SPARKLE
+            self.installUpdateMenu()
+            #endif
             self.showSettings(restoring: window)
         }
         window.onThemeChange = { [weak self, weak window] theme in
@@ -385,6 +420,9 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         reviewFinderOnLaunch = false
 
         window.show()
+        #if DROP2READ_SPARKLE
+        startUpdates(fromFinder: false)
+        #endif
     }
 
     // Replay just the completed screen once without clearing setup or loading Mail.
@@ -417,5 +455,8 @@ MainActor.assumeIsolated {
     let delegate = KindleApp()
     app.delegate = delegate
     installMainMenu(in: app)
+    #if DROP2READ_SPARKLE
+    delegate.installUpdateMenu()
+    #endif
     withExtendedLifetime(delegate) { app.run() }
 }

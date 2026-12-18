@@ -135,6 +135,10 @@ Drop2Read stores your settings and email addresses on your Mac. It temporarily s
 
 Your files pass through your email provider’s servers and Amazon’s servers. Drop2Read uses Mail’s response when you send an email to display the **Sent** status. It doesn’t search your mailbox folders for delivery confirmations.
 
+Starting with version 1.13.0, choose **Drop2Read → Check for Updates…** to check manually. If you enable automatic checks, Drop2Read checks for updates about once a day while in use, including when you send from Finder. You can change this in the Drop2Read menu. Installation requires your confirmation.
+
+Sparkle checks GitHub Pages for a signed update feed and downloads installers from GitHub Releases. These requests include standard network and version information. Your email addresses and the names and contents of your books are not included.
+
 <a id="build"></a>
 ## Build from source
 

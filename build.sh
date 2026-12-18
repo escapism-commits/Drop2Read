@@ -28,8 +28,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Drop2Read</string>
   <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.12.1</string>
-  <key>CFBundleVersion</key><string>224</string>
+  <key>CFBundleShortVersionString</key><string>1.13.0</string>
+  <key>CFBundleVersion</key><string>226</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key>
@@ -96,11 +96,36 @@ cat > "$build_dir/mail.entitlements" <<'PLIST'
 </dict></plist>
 PLIST
 
+typeset -a update_flags
+update_flags=()
+# Local ad hoc releases trust the project's public key. An explicit empty key opts out.
+if [[ "$signing_identity" == "-" && -z "${DROP2READ_SPARKLE_PUBLIC_KEY+x}" ]]; then
+    DROP2READ_SPARKLE_PUBLIC_KEY="$(<Packaging/Sparkle.pub)"
+fi
+if [[ -n "${DROP2READ_SPARKLE_PUBLIC_KEY:-}" ]]; then
+    [[ "$signing_identity" == "-" ]] || { print -u2 "This Sparkle configuration supports ad hoc builds only"; exit 1; }
+    [[ "$DROP2READ_SPARKLE_PUBLIC_KEY" =~ '^[A-Za-z0-9+/]{43}=$' ]] || { print -u2 "Invalid Sparkle public key"; exit 1; }
+    sparkle="$build_dir/sparkle"
+    zsh Packaging/sparkle.sh "$sparkle"
+    mkdir -p "$app/Contents/Frameworks"
+    ditto "$sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
+    update_flags=(-D DROP2READ_SPARKLE -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+    info="$app/Contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$DROP2READ_SPARKLE_PUBLIC_KEY" "$info"
+    plutil -insert SUFeedURL -string 'https://escapism-commits.github.io/Drop2Read/appcast.xml' "$info"
+    plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$info"
+    plutil -insert SURequireSignedFeed -bool YES "$info"
+    plutil -insert SUAllowsAutomaticUpdates -bool NO "$info"
+    plutil -insert SUPromptUserOnFirstLaunch -bool YES "$info"
+    plutil -insert SUScheduledCheckInterval -integer 86400 "$info"
+fi
+
 compile() {
     local architecture="$1"
     local -a flags
     flags=(-target "$architecture-apple-macosx15.0" -module-cache-path "$module_cache/cache-$architecture" -O -whole-module-optimization)
-    xcrun swiftc "${flags[@]}" Sources/main.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
+    xcrun swiftc "${flags[@]}" "${update_flags[@]}" Sources/main.swift Sources/AppUpdates.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
     xcrun swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
       Sources/FinderAction.swift Sources/KindleGlyph.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/KindleFinder-$architecture"
 }

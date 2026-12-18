@@ -13,6 +13,15 @@ module_cache="${KINDLE_MODULE_CACHE:-$scratch/swift-cache}"
 
 if [[ "${1:-}" == "--build" ]]; then
     app="$scratch/Drop2Read.app"
+    if [[ "${DROP2READ_TEST_SPARKLE:-0}" == 1 ]]; then
+        # mktemp -d already isolates the signing key from other users.
+        sparkle="$scratch/sparkle"
+        zsh Packaging/sparkle.sh "$sparkle"
+        export DROP2READ_SPARKLE_ARCHIVE="${DROP2READ_SPARKLE_ARCHIVE:-$sparkle/Sparkle.tar.xz}"
+        xcrun swiftc -module-cache-path "$module_cache" Tests/SparkleKey.swift -o "$scratch/keys"
+        DROP2READ_SPARKLE_PUBLIC_KEY="$(umask 077 && "$scratch/keys" "$scratch/test-key")"
+        export DROP2READ_SPARKLE_PUBLIC_KEY
+    fi
     KINDLE_SIGN_IDENTITY=- KINDLE_MODULE_CACHE="$module_cache" zsh ./build.sh "$app"
     finder="$app/Contents/PlugIns/KindleFinder.appex"
     plutil -lint "$app/Contents/Info.plist" "$finder/Contents/Info.plist"
@@ -41,6 +50,17 @@ if [[ "${1:-}" == "--build" ]]; then
     cmp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
     codesign --verify --deep --strict --all-architectures "$app"
     print "PASS Сборка приложения и модуля Finder"
+    if [[ "${DROP2READ_TEST_SPARKLE:-0}" == 1 ]]; then
+        xcrun lipo "$app/Contents/Frameworks/Sparkle.framework/Sparkle" -verify_arch arm64 x86_64
+        otool -L "$app/Contents/MacOS/Drop2Read" | grep -q '@rpath/Sparkle.framework/'
+        if otool -L "$finder/Contents/MacOS/KindleFinder" | grep -q 'Sparkle.framework'; then
+            print -u2 "FAIL Sparkle linked into Finder"
+            exit 1
+        fi
+        xcrun swiftc -module-cache-path "$module_cache" -D DROP2READ_SPARKLE -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks -whole-module-optimization Sources/AppLanguage.swift Sources/KindleReaders.swift Tests/SparkleProbe.swift Sources/AppUpdates.swift -o "$scratch/probe"
+        python3 Tests/SparkleUpdate.py "$app" "$scratch/probe" "$sparkle/bin/sign_update" "$scratch/test-key"
+        print "PASS Sparkle update, signature rejection and relaunch"
+    fi
     xcrun swiftc -module-cache-path "$module_cache" Sources/KindleGlyph.swift Packaging/main.swift -o "$scratch/background"
     "$scratch/background" "$scratch/Matcha.tiff"
     [[ -s "$scratch/Matcha.tiff" ]]
@@ -72,4 +92,5 @@ fi
 # The website tests are optional on Macs with only the Swift toolchain.
 if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)'; then
     node Tests/Landing.cjs
+    node Tests/SparkleFeed.cjs
 fi
