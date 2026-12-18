@@ -87,7 +87,7 @@ header .langs a:focus-visible{outline-offset:1px}
 }
 
 /* Leave the start of the setup guide in view. */
-.steps{padding-top:48px}
+.steps,.faq{padding-top:56px}
 @media(min-width:736px),(min-width:640px) and (max-height:900px){
  .hero{
   --hill-clearance:clamp(58px,calc(200px - 14vw),112px);
@@ -109,7 +109,6 @@ header .langs a:focus-visible{outline-offset:1px}
  .hero{padding-block:32px 16px}
  .art{margin-top:20px}
  .top{--landscape:150% 30%}
- .steps{padding-top:24px}
  .steps h2,.faq h2{font-size:min(9vw,40px)}
 }
 
@@ -196,12 +195,12 @@ h2{position:relative;left:-.04em}
 .steps h3,summary,.fine,:lang(en) .copy p{text-wrap:balance}
 
 #start{padding-bottom:80px}
-#faq{position:relative;padding-top:80px}
+#faq{position:relative}
 #flight {display:none;position:absolute;top:-80px;z-index:2;left:0;pointer-events:none;overflow:hidden}
 #flight[width]{display:block}
 #plane{filter:drop-shadow(0 3px 2px rgb(52 78 39/.09))}
 #route{fill:none;stroke:#527046;stroke-width:1.55;stroke-linecap:round;opacity:.46}
-@media(max-width:420px){#start{padding-bottom:72px}#faq{padding-top:72px}}
+@media(max-width:420px){#start{padding-bottom:72px}}
 @media(prefers-reduced-motion:reduce){#route{display:none}}
 
 .copy sup{font-size:.78em;line-height:0}
