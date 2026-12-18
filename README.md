@@ -14,7 +14,7 @@ macOS 15 or later · Apple silicon and Intel · English and Russian
 2. **Set it up once.** Open Drop2Read. The setup assistant helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
 3. **Send your first book.** Right-click a file in Finder and choose **Send to Kindle**. You can do this even when the Drop2Read window is closed.
 
-[What to do if macOS blocks the app](https://escapism-commits.github.io/Drop2Read/en.html#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
+[Full guide](GUIDE.md) · [If macOS blocks the app](GUIDE.md#launch) · [FAQ](https://escapism-commits.github.io/Drop2Read/en.html#faq)
 
 ## Sending several books at once?
 
@@ -30,6 +30,6 @@ Each email can carry up to 25 files totaling up to 18 MB. Each file must be 18 M
 
 Drop2Read is free and open source under the [GPLv3](LICENSE). If it makes sending books easier for you, you can [support the developer on Boosty](https://boosty.to/its_too_much/donate).
 
-**Documentation in Russian** · [Full guide](GUIDE.md) · [Building and testing](GUIDE.md#build) · [Privacy](GUIDE.md#privacy)
+[Building and testing](GUIDE.md#build) · [Privacy](GUIDE.md#privacy)
 
 Drop2Read is an independent project with no affiliation with Amazon.

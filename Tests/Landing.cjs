@@ -286,8 +286,22 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(nav.includes('href="#start">' + start + '</a>'));
   const heading = page.split('id="start">')[1].split('<ol>')[0];
   assert(heading.includes('<h2>' + start + '</h2>'));
-  assert(heading.indexOf('/GUIDE.md') > heading.indexOf('</h2>'));
-  assert.equal(page.split('/GUIDE.md').length, 2);
+  const guideFile = language === 'ru' ? 'GUIDE.ru.md' : 'GUIDE.md';
+  const otherGuide = language === 'ru' ? 'GUIDE.md' : 'GUIDE.ru.md';
+  const guideURL = 'https://github.com/escapism-commits/Drop2Read/blob/main/' + guideFile;
+  assert(heading.indexOf('href="' + guideURL + '"') > heading.indexOf('</h2>'));
+  assert.equal(page.split(guideURL).length, 2);
+  assert(!page.includes('/' + otherGuide));
+  assert(heading.includes(language === 'ru' ? '>Подробная инструкция ↗' : '>Full guide ↗'));
+  const guide = fs.readFileSync(guideFile, 'utf8');
+  const readme = fs.readFileSync(language === 'ru' ? 'README.ru.md' : 'README.md', 'utf8');
+  assert(guide.includes('[' + (language === 'ru' ? 'English' : 'Русский') + '](' + otherGuide + ')'));
+  assert(readme.includes('](' + guideFile + ')'));
+  assert(!readme.includes('](' + otherGuide));
+  for (const [, target, anchor] of (readme + '\n' + guide).matchAll(/\]\((GUIDE(?:\.ru)?\.md)?#([\w-]+)\)/g)) {
+    if (target) assert.equal(target, guideFile);
+    assert(guide.includes('id="' + anchor + '"'), guideFile + '#' + anchor);
+  }
   assert(nav.includes('>GitHub ↗</a>'));
   const support = language === 'ru' ? 'Сказать спасибо ↗' : 'Say thanks ↗';
   assert(nav.includes('>' + support + '</a>'));

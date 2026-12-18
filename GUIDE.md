@@ -1,144 +1,146 @@
-# Как пользоваться Drop2Read
+# How to use Drop2Read
 
-Один раз пройди настройку. Дальше отправлять книги можно прямо из Finder, даже если окно Drop2Read закрыто.
+**English** · [Русский](GUIDE.ru.md)
 
-[Установка](#install) · [Настройка](#setup) · [Первая книга](#send) · [Форматы и лимиты](#files) · [Настройки приложения](#settings) · [Сборка](#build)
+Set up Drop2Read once, then send books straight from Finder, even when the Drop2Read window is closed.
+
+[Installation](#install) · [Setup](#setup) · [Your first book](#send) · [Formats and limits](#files) · [App settings](#settings) · [Build from source](#build)
 
 <a id="install"></a>
-## Установка
+## Install Drop2Read
 
-1. [Скачай Drop2Read для Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg). Нужна macOS 15 или новее. Подойдут Mac с процессорами Apple Silicon и Intel.
-2. Открой скачанный DMG и перетащи Drop2Read в **«Программы»**.
-3. Извлеки образ и запусти Drop2Read из папки «Программы».
+1. [Download Drop2Read for Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.12.1/Drop2Read-1.12.1-224.dmg). You’ll need macOS 15 or later on a Mac with Apple silicon or an Intel processor.
+2. Open the downloaded DMG and drag Drop2Read to **Applications**.
+3. Eject the disk image and open Drop2Read from Applications.
 
-Если обновляешь приложение, сначала закрой его и замени прежнюю копию в той же папке. Из-за двух копий команда в Finder может появиться дважды.
+If you’re updating, quit Drop2Read first and replace the old copy in the same folder. Keeping two copies can make the command appear twice in Finder.
 
 <a id="launch"></a>
-### Если Mac блокирует запуск
+### If macOS blocks the app
 
-У Drop2Read локальная подпись. Приложение не прошло нотарификацию Apple.
+Drop2Read is signed locally. Apple hasn’t notarized it.
 
-Если ты скачал Drop2Read из [официального релиза на GitHub](https://github.com/escapism-commits/Drop2Read/releases/latest) и доверяешь файлу, после попытки запуска открой **«Системные настройки» → «Конфиденциальность и безопасность»**. В разделе «Безопасность» найди Drop2Read, нажми **«Все равно открыть»** и подтверди запуск.
+If you downloaded Drop2Read from the [official GitHub release](https://github.com/escapism-commits/Drop2Read/releases/latest) and trust the file, try opening it once. Then go to **System Settings → Privacy & Security**. Under **Security**, find Drop2Read, click **Open Anyway**, and confirm.
 
 <a id="setup"></a>
-## Настройка
+## Set up Drop2Read
 
-При первом запуске откроется мастер настройки. Тебе понадобятся два адреса. На **адрес Kindle** приходят книги. **Адрес отправителя** — твоя почта на Mac, с которой будут уходить письма.
+The Setup Wizard opens the first time you launch Drop2Read. You’ll need two email addresses. Your **Kindle address** is where your books go. Your **sender address** is the account in Apple Mail on your Mac that you’ll send them from.
 
 <a id="kindle"></a>
-### 1. Введи адрес своего Kindle
+### 1. Enter your Kindle address
 
-1. На Kindle открой **«Все настройки» → «Ваша учётная запись»**.
-2. В разделе «Адрес электронной почты Kindle» найди адрес с окончанием `@kindle.com`.
-3. Введи его в Drop2Read и нажми **«Продолжить»**.
+1. On your Kindle, open **All Settings → Your Account**.
+2. Under **Send to Kindle Email**, find the address ending in `@kindle.com`.
+3. Enter it in Drop2Read and click **Continue**.
 
-Если меню читалки на английском, открой **All Settings → Your Account** и найди Send to Kindle Email.
+If your Kindle menus are in Russian, go to **Все настройки → Ваша учётная запись** and look for **Адрес электронной почты Kindle**.
 
 <a id="sender"></a>
-### 2. Выбери отправителя
+### 2. Choose a sender
 
-1. Нажми на поле в Drop2Read и разреши приложению управлять «Почтой». Адреса отправителей загрузятся автоматически.
-2. Выбери, с какой почты отправлять книги на Kindle. Если в списке есть почта аккаунта Amazon, к которому привязан Kindle, выбери её. Так будет проще пройти следующий шаг.
-3. Нажми **«Продолжить»**.
+1. Click the sender field in Drop2Read and allow the app to control Mail. Drop2Read will load your email addresses automatically.
+2. Choose the address you want to send books from. If the email address you use for your Kindle’s Amazon account is on the list, choose it to make the next step easier.
+3. Click **Continue**.
 
-#### Нужной почты нет в списке
+#### If your email address isn’t listed
 
-Нажми **«Добавить адрес отправителя»**, затем **Открыть «Почту»**. Выбери почтовый сервис и войди в свою учётную запись. Если окно выбора не появилось, в строке меню выбери **«Почта» → «Добавить учётную запись…»**.
+Choose **Add Sender Address**, then click **Open Mail**. Select your email provider and sign in. If the provider list doesn’t appear, choose **Mail → Add Account…** from the menu bar.
 
-Вернись в Drop2Read. Приложение будет искать новый адрес до 10 секунд. Когда он появится, выбери его в списке.
+Return to Drop2Read. The app will look for the new address for up to 10 seconds. Select it when it appears.
 
-#### Ящик уже подключён, но адрес не появился
+#### If you’ve already added the account but the address is missing
 
-Открой **«Системные настройки» → «Учётные записи интернета»**. Выбери учётную запись и проверь, включена ли «Почта». Если она уже включена, перезапусти «Почту». Вернись в Drop2Read и нажми **«Обновить список»**, если адреса по-прежнему нет.
+Open **System Settings → Internet Accounts**. Select the account and make sure Mail is on. If it’s already on, quit and reopen Mail. Return to Drop2Read and click **Refresh list** if the address is still missing.
 
-#### Доступ к «Почте» запрещён
+#### If Drop2Read can’t access Mail
 
-Нажми **«Автоматизация»** в Drop2Read или открой **«Системные настройки» → «Конфиденциальность и безопасность» → «Автоматизация»**. Найди Drop2Read и разреши ему управлять «Почтой». Вернись в приложение.
+Click **Automation** in Drop2Read or go to **System Settings → Privacy & Security → Automation**. Find Drop2Read, allow it to control Mail, then return to the app.
 
 <a id="amazon"></a>
-### 3. Проверь адрес в Amazon
+### 3. Check your address on Amazon
 
-Kindle принимает книги с разрешённых адресов. На этом шаге проверь **адрес отправителя из «Почты»**. Он показан в Drop2Read рядом со значком копирования.
+Kindle accepts books from approved senders. For this step, use the **sender address from Mail** shown next to the copy icon in Drop2Read.
 
-1. Нажми **[Personal Document Settings](https://www.amazon.com/hz/mycd/preferences/myx#/home/settings)** и войди в аккаунт Amazon, к которому привязан Kindle.
-2. Проверь, есть ли этот электронный адрес в списке Approved Personal Document Email List.
-3. Если нет, скопируй его в Drop2Read. На сайте Amazon нажми **Add a new e-mail address**, вставь адрес и нажми **Add Address**.
-4. Убедись, что адрес есть в списке. Затем вернись в Drop2Read и нажми **«Адрес разрешён»**.
+1. Open [Personal Document Settings](https://www.amazon.com/hz/mycd/preferences/myx#/home/settings) and sign in to the Amazon account linked to your Kindle.
+2. Look for your sender address in the **Approved Personal Document Email List**.
+3. If it’s missing, copy the address from Drop2Read. On Amazon, click **Add a new e-mail address**, paste the address, and click **Add Address**.
+4. Check that the address is now on the list. Return to Drop2Read and click **Sender approved**.
 
-**Если ссылка не открывается**, на сайте Amazon перейди в **Manage Your Content and Devices → Preferences → Personal Document Settings**. Если страница пустая, открой ссылку, указанную рядом с почтой Kindle на читалке в [первом шаге](#kindle).
+**If the link won’t open**, go to **Manage Your Content and Devices → Preferences → Personal Document Settings** on Amazon. If the page is blank, use the link shown next to the email address on your Kindle in [step 1](#kindle).
 
-[Как добавить отправителя — инструкция Amazon на английском](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H)
+[Amazon’s guide to adding an approved sender](https://digprjsurvey.amazon.com/csad/help/node/GX9XLEVV8G4DB28H)
 
 <a id="finder"></a>
-### 4. Включи расширение Finder
+### 4. Enable the Finder extension
 
-1. В Drop2Read нажми **«Объекты входа и расширения»**. Этот раздел также можно открыть через **«Системные настройки» → «Основные»**.
-2. Нажми **ⓘ** рядом с «Источники файлов» и включи **Drop2Read**.
-3. Вернись в Drop2Read. Когда расширение запустится, нажми **«Продолжить»**.
+1. In Drop2Read, click **Login Items & Extensions**. You can also find it under **System Settings → General**.
+2. Click **ⓘ** next to **File Providers** and turn on **Drop2Read**.
+3. Return to Drop2Read. Once the extension starts, click **Continue**.
 
-**Если кнопка остаётся неактивной**, дождись завершения копирования и перемещения файлов. Удерживая ⌥ Option, нажми правой кнопкой мыши на значок Finder в Dock и выбери **«Перезапустить»**. Вернись в Drop2Read.
+**If Continue is still unavailable**, wait for Finder to finish copying or moving any files. Hold down ⌥ Option, right-click the Finder icon in the Dock, and choose **Relaunch**. Return to Drop2Read.
 
 <a id="send"></a>
-## Отправь первую книгу
+## Send your first book
 
-Когда увидишь «Настройка завершена», открой Finder. Выдели одну или несколько книг, нажми на них правой кнопкой мыши и выбери **«Отправить в Kindle»**. В английской версии команда называется **Send to Kindle**.
+When you see **Setup complete**, open Finder. Select one or more books, right-click the selection, and choose **Send to Kindle**. In the Russian version, the command is **Отправить в Kindle**.
 
-Если macOS запросит доступ к папке с книгами, разреши его. После обновления запрос может появиться снова.
+If macOS asks for access to the folder containing your books, grant access. You may see this prompt again after an update.
 
-Drop2Read создаст письмо в «Почте», прикрепит файлы и отправит их в фоне. Самому открывать «Почту» и писать письмо не нужно.
+Drop2Read creates an email in Apple Mail, attaches the files, and sends it in the background. You don’t need to open Mail or write the email yourself.
 
-### Если книга не появилась на Kindle
+### If a book hasn’t appeared on your Kindle
 
-**«Отправлено»** означает, что «Почта» приняла письмо к отправке. Книга может появиться в библиотеке Kindle позже.
+**Sent** means Mail accepted the email for sending. It may take a little longer for the book to appear in your Kindle library.
 
-1. Перед повторной отправкой проверь «Исходящие» и «Отправленные» в «Почте». Если письмо ещё в «Исходящих», дай ему отправиться.
-2. Сверь [адрес Kindle](#kindle) в Drop2Read с адресом на читалке.
-3. Проверь, что [Amazon разрешает отправку](#amazon) с выбранной почты.
+1. Before sending again, check **Outbox** and **Sent** in Mail. If the email is still in Outbox, give it time to send.
+2. Check that the [Kindle address](#kindle) in Drop2Read matches the one on your Kindle.
+3. Make sure [Amazon has approved the sender address](#amazon) you chose.
 
-Если «Почта» приняла только часть писем, проверь вложения в уже отправленных письмах. Выдели заново только те книги, которые точно не ушли.
+If Mail accepted only some of the emails, check the attachments in the messages you’ve already sent. Select only the books you’re sure didn’t go through.
 
 <a id="files"></a>
-## Форматы и лимиты
+## Supported formats and limits
 
-Можно отправлять EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF и BMP.
+You can send EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF, and BMP files.
 
-В одно письмо помещается до **25 файлов** общим размером до **18 МБ** (18 000 000 байт). Выделяй сразу всю подборку. Если понадобится несколько писем, Drop2Read покажет их количество в меню Finder и распределит файлы по письмам.
+Each email can carry up to **25 files** totaling up to **18 MB** (18,000,000 bytes). Select the entire batch in Finder. If it takes more than one email, the Finder menu shows how many you’ll need. Drop2Read splits the files across those emails automatically.
 
-Например, 30 книг по 1 МБ отправятся двумя письмами. В первом будет 18 книг, во втором — 12.
+For example, if you select 30 books of 1 MB each, Drop2Read sends 18 books in the first email and 12 in the second.
 
-**Если команда неактивна**, проверь всё выделение. Один файл больше 18 МБ или неподдерживаемого формата блокирует отправку всей подборки. Сними выделение с него и попробуй снова. Папки, символические ссылки, пустые и недоступные файлы тоже нужно исключить.
+**If the command is grayed out**, check every item you selected. A single file over 18 MB or in an unsupported format blocks the entire batch. Deselect it and try again. Also exclude folders, symbolic links, empty files, and files you can’t access.
 
-**Если команды нет**, сначала выдели файл. Затем проверь, [запустилось ли расширение Finder](#finder).
+**If the command is missing**, select a file first. Then check that the [Finder extension is running](#finder).
 
 <a id="settings"></a>
-## Настройки приложения
+## App settings
 
-Чтобы изменить настройки, открой Drop2Read из «Программ». На последнем экране мастера можно нажать **«Открыть настройки»**.
+Open Drop2Read from Applications to change your settings. You can also click **Open settings** on the last screen of the Setup Wizard.
 
-- **Добавить Kindle.** Нажми на стрелку в поле «Адрес Kindle», выбери **«Добавить адрес Kindle»**, введи адрес и нажми **«Сохранить»**.
-- **Сменить читалку или отправителя.** Выбери другой адрес в нужном поле. Он сохранится сразу. Для новой пары адресов Drop2Read может попросить снова проверить отправителя в Amazon.
-- **Удалить адрес Kindle.** В списке нажми на крестик рядом с адресом и подтверди удаление. Если удалишь последний адрес Kindle, почта отправителя сохранится.
-- **Оставлять «Почту» открытой.** Выключи **«Закрывать Почту после отправки»**. По умолчанию Drop2Read закрывает «Почту» после успешной отправки, даже если она была открыта заранее.
-- **Изменить язык.** Выбери русский или английский в строке «Язык». При следующем открытии меню Finder название команды тоже изменится. Язык macOS останется прежним.
-- **Пройти настройку ещё раз.** В строке меню выбери **Drop2Read → «Открыть мастер настройки…»**. Сохранённые адреса останутся на месте.
+- **Add a Kindle.** Click the arrow in the **Kindle address** field, choose **Add**, enter the address, and click **Save**.
+- **Switch Kindles or senders.** Select another address in the corresponding field. Drop2Read saves the change immediately. If you haven’t used this pair of addresses before, the app may ask you to check the sender on Amazon again.
+- **Remove a Kindle address.** Click the × next to the address in the list and confirm. If you remove the last Kindle address, Drop2Read keeps your sender address.
+- **Keep Mail open.** Turn off **Quit Mail after sending**. By default, Drop2Read quits Mail after a successful send, even if Mail was already open.
+- **Change the language.** Choose English or Russian under **Language**. The next time you open the Finder shortcut menu, the command will appear in the new language. Your macOS language stays the same.
+- **Run setup again.** Choose **Drop2Read → Open Setup Wizard…** from the menu bar. Your saved addresses stay in place.
 
-### Если нужна помощь
+### Get help
 
-Открой [канал в Telegram](https://t.me/its_too_much), нажми на значок сообщения и напиши разработчику, на каком шаге возникла проблема. Об ошибке можно сообщить [на GitHub](https://github.com/escapism-commits/Drop2Read/issues). Скрой личные адреса и названия книг на скриншотах.
+Open the [Telegram channel](https://t.me/its_too_much), tap the message icon, and tell the developer which step you’re stuck on. You can also [report a bug on GitHub](https://github.com/escapism-commits/Drop2Read/issues). Hide personal email addresses and book titles in any screenshots you share.
 
 <a id="privacy"></a>
-## Конфиденциальность
+## Privacy
 
-Настройки и адреса хранятся на твоём Mac. Для передачи выделения из Finder приложение временно сохраняет пути к файлам. Drop2Read не просит пароли от почты и Amazon, не ведёт историю отправок и не собирает аналитику.
+Drop2Read stores your settings and email addresses on your Mac. It temporarily saves file paths to pass your selection from Finder to the app. It doesn’t ask for your email or Amazon passwords, keep a history of books you send, or collect analytics.
 
-Файлы проходят через серверы твоей почтовой службы и Amazon. Для показа статуса «Отправлено» Drop2Read использует ответ «Почты» при отправке письма. Приложение не просматривает папки почтового ящика в поисках подтверждений.
+Your files pass through your email provider’s servers and Amazon’s servers. Drop2Read uses Mail’s response when you send an email to display the **Sent** status. It doesn’t search your mailbox folders for delivery confirmations.
 
 <a id="build"></a>
-## Сборка из исходников
+## Build from source
 
-Понадобятся macOS 15+ и инструменты разработчика Apple со Swift 6.1 или новее. Чтобы установить инструменты, выполни `xcode-select --install`.
+You’ll need macOS 15 or later and Apple’s developer tools with Swift 6.1 or later. To install the tools, run `xcode-select --install`.
 
-Если Drop2Read ещё не установлен, открой папку проекта в Терминале и выполни команды ниже. Для проверки без установки перейди к разделу «Автотесты».
+If Drop2Read isn’t already installed, open the project folder in Terminal and run the commands below. To test without installing the app, skip to [Automated tests](#tests).
 
 ```sh
 mkdir -p "$HOME/Applications"
@@ -146,28 +148,29 @@ zsh ./build.sh "$HOME/Applications/Drop2Read.app"
 open "$HOME/Applications/Drop2Read.app"
 ```
 
-Скрипт не перезаписывает существующую копию.
+The build script won’t overwrite an existing copy.
 
-## Автотесты
+<a id="tests"></a>
+## Automated tests
 
-Запусти из корня проекта одну из команд.
+Run either command from the project root.
 
 ```sh
 zsh ./test.sh
 zsh ./test.sh --build
 ```
 
-Первая проверяет настройку, работу с адресами, меню Finder, разбиение файлов на письма и обработку ошибок. Если установлен Node.js, скрипт также проверит лендинг.
+The first command tests setup, address management, the Finder menu, how files are split across emails, and error handling. If Node.js is installed, it also tests the website.
 
-Вторая запускает те же тесты, собирает приложение во временной папке и проверяет подпись, обе архитектуры и фон установщика. Если установлены зависимости из `Packaging/requirements.txt`, скрипт проверит и DMG.
+The second runs the same tests, builds the app in a temporary directory, and checks the code signature, both processor architectures, and the installer background. It also checks the DMG if you’ve installed the dependencies in `Packaging/requirements.txt`.
 
-Тесты используют временные файлы и не отправляют письма. Чтобы проверить доставку на Kindle, [отправь первую книгу](#send) вручную.
+The tests use temporary files and don’t send email. To check delivery to your Kindle, [send your first book](#send) manually.
 
-При изменении функциональности добавь проверку в том же изменении. Скрипт `build.sh` запускает тесты перед сборкой и останавливается при ошибке.
+When changing functionality, include a test in the same change. The `build.sh` script runs the tests before building and stops if a test fails.
 
-## Образ для распространения
+## Create a disk image for distribution
 
-Для создания DMG нужны Python 3 и две библиотеки из `Packaging/requirements.txt`. Выполни команды в zsh из корня проекта. Временная папка удалится после сборки.
+To create a DMG, you’ll need Python 3 and the two libraries listed in `Packaging/requirements.txt`. Run the following commands in zsh from the project root. The temporary directory is removed after the build.
 
 ```sh
 (
@@ -182,6 +185,6 @@ zsh ./test.sh --build
 )
 ```
 
-## Лицензия
+## License
 
-Код распространяется по [GNU General Public License версии 3](LICENSE) (GPL-3.0-only). При распространении сборок предоставляй соответствующий исходный код на условиях лицензии. Проект независимый, Amazon его не выпускает и не поддерживает.
+Drop2Read is licensed under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only). When distributing builds, provide the corresponding source code under the terms of the license. Drop2Read is an independent project. Amazon does not publish or endorse it.
