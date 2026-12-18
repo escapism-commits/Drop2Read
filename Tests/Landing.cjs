@@ -2,6 +2,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const countDownloads = require('../.github/dmg-downloads.cjs');
+const asset = (name, count) => ({ name, download_count: count });
+assert.equal(countDownloads([[
+  { assets: [asset('Drop2Read-1.12.1.dmg', 4), asset('source.zip', 2), asset('SHA256SUMS.txt', 2)] },
+  { draft: true, assets: [asset('draft.dmg', 10)] }
+], [
+  { assets: [asset('Send-to-Kindle-1.10.0.DMG', 5), asset('app.dmg.sha256', 9)] }
+]]), 9);
+assert.equal(countDownloads([[{ assets: [] }]]), 0);
+assert.throws(() => countDownloads([[{ assets: [asset('test.dmg', null)] }]]), /Invalid DMG/);
+
 const read = file => fs.readFileSync('docs/' + file, 'utf8');
 const script = read('github.js');
 const css = read('style.css');
@@ -295,6 +306,9 @@ for (const [file, language] of [['index.html','ru'], ['en.html','en']]) {
   assert(heading.includes(language === 'ru' ? '>Подробная инструкция ↗' : '>Full guide ↗'));
   const guide = fs.readFileSync(guideFile, 'utf8');
   const readme = fs.readFileSync(language === 'ru' ? 'README.ru.md' : 'README.md', 'utf8');
+  const badge = new URL(readme.match(/\]\((https:\/\/img\.shields\.io\/[^)]+)\)/)[1]);
+  assert.equal(badge.searchParams.get('query'), '$.downloads');
+  assert.equal(badge.searchParams.get('url'), 'https://raw.githubusercontent.com/escapism-commits/Drop2Read/refs/heads/codex/download-stats/downloads.json');
   assert(guide.includes('[' + (language === 'ru' ? 'English' : 'Русский') + '](' + otherGuide + ')'));
   assert(readme.includes('](' + guideFile + ')'));
   assert(!readme.includes('](' + otherGuide));

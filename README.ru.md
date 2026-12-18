@@ -49,4 +49,4 @@ Drop2Read — бесплатное приложение с открытым ис
 
 Независимый проект, не связанный с Amazon.
 
-[![Скачивания всех файлов релизов, включая исходники и контрольные суммы](https://img.shields.io/github/downloads/escapism-commits/Drop2Read/total?label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F%20%D1%84%D0%B0%D0%B9%D0%BB%D0%BE%D0%B2%20%D1%80%D0%B5%D0%BB%D0%B8%D0%B7%D0%BE%D0%B2&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)
+[![Скачивания приложения для Mac (.dmg)](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fescapism-commits%2FDrop2Read%2Frefs%2Fheads%2Fcodex%2Fdownload-stats%2Fdownloads.json&query=%24.downloads&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F%20%D0%BF%D1%80%D0%B8%D0%BB%D0%BE%D0%B6%D0%B5%D0%BD%D0%B8%D1%8F&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)

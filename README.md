@@ -51,4 +51,4 @@ Drop2Read is free and open source under the [GPLv3](LICENSE). If it makes sendin
 
 Drop2Read is an independent project with no affiliation with Amazon.
 
-[![Total downloads of all release files, including source archives and checksums](https://img.shields.io/github/downloads/escapism-commits/Drop2Read/total?label=Release%20file%20downloads&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)
+[![Mac app downloads (.dmg)](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fescapism-commits%2FDrop2Read%2Frefs%2Fheads%2Fcodex%2Fdownload-stats%2Fdownloads.json&query=%24.downloads&label=App%20downloads&labelColor=354e3a&color=628152)](https://github.com/escapism-commits/Drop2Read/releases)
