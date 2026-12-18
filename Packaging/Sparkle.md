@@ -9,7 +9,7 @@
 3. Сформируйте подписанную ленту из окончательного DMG. Например, для версии 1.13.0 в каталоге сборки `$work` выполните из корня репозитория следующую команду.
 
 ```sh
-zsh Packaging/appcast.sh "$work/Drop2Read.app" "$work/Drop2Read-1.13.0-227.dmg" "$work/appcast.xml"
+zsh Packaging/appcast.sh "$work/Drop2Read.app" "$work/Drop2Read-1.13.0-228.dmg" "$work/appcast.xml"
 ```
 
 4. Загрузите в один черновик GitHub Releases подписанный DMG, `appcast.xml`, архив исходников и контрольные суммы. Тег формируется из версии с префиксом v. Не меняйте байты подписанных файлов. При изменении DMG пересоздайте ленту.

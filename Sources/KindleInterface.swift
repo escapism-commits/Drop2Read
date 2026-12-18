@@ -721,6 +721,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     private var savedSenderAddress: String
     private var accountTask: Task<Void, Never>?
     var onClose: (() -> Void)?
+    var onReadyForUpdates: (() -> Void)?
+    private var updateDeadline: ContinuousClock.Instant?
+    private var updateTask: Task<Void, Never>?
     var onLanguageChange: ((AppLanguage) -> Void)?
     var onThemeChange: ((KindleTheme) -> Void)?
     var onSaveReaders: ((KindleReaders) throws -> Void)?
@@ -746,6 +749,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let existing = previous?.window as? SettingsWindow
         let replacingSetup = existing != nil && previous?.setupScreen != nil
         if let previous {
+            previous.updateTask?.cancel()
+            updateDeadline = previous.updateDeadline
             previous.setupTask?.cancel()
             previous.refreshTimeout?.cancel()
             previous.accountTask?.cancel()
@@ -948,8 +953,28 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
+    // Keep the original deadline when the user opens settings or changes language.
+    private func prepareUpdates(afterCompletion: Bool = false) {
+        guard onReadyForUpdates != nil, setupProgress?.finished == true,
+              waiting == nil, setupScreen == nil || setupScreen?.page == .ready else { return }
+        if afterCompletion { updateDeadline = .now + .seconds(5) }
+        updateTask?.cancel()
+        updateTask = Task { [weak self, deadline = updateDeadline] in
+            if let deadline {
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+            }
+            guard !Task.isCancelled, let self, self.window?.isVisible == true,
+                  self.waiting == nil, self.setupScreen == nil || self.setupScreen?.page == .ready else { return }
+            let start = self.onReadyForUpdates
+            self.onReadyForUpdates = nil
+            start?()
+        }
+    }
+
     func show() {
         guard let window else { return }
+        defer { prepareUpdates() }
         if let screen = setupScreen {
             bringToFront()
             if screen.page == .kindle && screen.address.stringValue.isEmpty {
@@ -989,6 +1014,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     func windowWillClose(_ notification: Notification) {
+        updateTask?.cancel()
         finderMonitor?.cancel()
         window?.makeFirstResponder(nil)
         setupTask?.cancel()
@@ -1083,6 +1109,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             accountTask = nil
             help.close()
         }
+        let firstCompletion = page == .ready && setupProgress?.finished == false
         if page == .ready && waiting != nil {
             setupProgress?.save(.ready)
             finishSetup()
@@ -1143,6 +1170,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             }
         }
         replaceSetupContent(screen, in: window)
+        if page == .ready { prepareUpdates(afterCompletion: firstCompletion) }
         window.initialFirstResponder = page == .kindle && screen.address.stringValue.isEmpty ? screen.address : nil
         window.makeFirstResponder(window.initialFirstResponder)
     }
@@ -1212,6 +1240,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         navigation.removeAll()
         window.initialFirstResponder = nil
         reviewSelection()
+        prepareUpdates()
     }
 
     private func advanceSetup() {
@@ -1470,6 +1499,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             guard let self, self.confirming else { return }
             self.confirming = false
             self.waiting = nil
+            // A pending Finder send skips the final setup screen.
+            self.prepareUpdates(afterCompletion: true)
             guard accepted, self.savedSenderAddress == from, self.matchesSavedReader(reader) else { return }
             self.onResume?(entry.selection, reader, from)
         }

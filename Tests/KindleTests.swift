@@ -946,6 +946,7 @@ struct KindleTests {
             ("Автофокус и смена языка без скачков", setupLanguageAndFocus),
             ("Высота настроек после возобновления мастера на Amazon", settingsAfterSetup),
             ("Переход с финала без смещения шапки", settingsRevealLayout),
+            ("Запрос обновлений через пять секунд после настройки", updatePromptTiming),
             ("Все шаги при ручном повторе, фокус Finder и выход", manualSetupReview),
             ("Рамки полей после анимации шага", setupFieldBorders),
             ("Подтверждение и отмена отложенной отправки", onboarding),
@@ -1217,6 +1218,78 @@ struct KindleTests {
                            abs(reveal.alphaValue - progress) < 0.01, "Top, footer and fade follow the same frame")
             }
         }
+    }
+
+    private static func updatePromptTiming(_ directory: URL) throws {
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let progress = SetupProgress(store: store)
+        let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+        let readers = KindleReaders(devices: [reader], defaultID: reader.id)
+        let sender = "sender@example.com"
+        progress.approve(SetupChecks.pair(sender: sender, recipient: reader.address))
+        var starts: [String: ContinuousClock.Instant] = [:]
+        var count = 0
+        func make(_ name: String, replacing old: KindleSettingsWindow? = nil) -> KindleSettingsWindow {
+            let c = KindleSettingsWindow(readers: readers, senderAddress: sender, closesMail: false, replacing: old)
+            c.finderEnabled = { true }
+            c.finderRunning = { true }
+            c.beginSetup(progress, replacing: old)
+            c.onReadyForUpdates = { starts[name] = .now; count += 1 }
+            c.window?.alphaValue = 0
+            c.show()
+            return c
+        }
+        progress.save(.finder)
+        let finalScreen = make("final")
+        defer { finalScreen.close() }
+        let finalStart = ContinuousClock.now
+        finalScreen.setupScreen?.advance?()
+        try expect(finalScreen.setupScreen?.page == .ready, "Show the final page before asking")
+        progress.save(.finder)
+        let c = make("initial")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        try expect(c.setupScreen?.page == .finder && count == 0, "No updater on resumed setup")
+        let start = ContinuousClock.now
+        c.setupScreen?.advance?()
+        try expect(c.setupScreen?.page == .ready && count == 0, "No prompt on entering completion")
+        c.setupScreen?.finish?()
+        let settings = make("settings", replacing: c)
+        defer { settings.close() }
+        progress.save(.finder)
+        let closed = make("closed")
+        closed.setupScreen?.advance?()
+        closed.close()
+        progress.save(.finder)
+        let pending = make("pending")
+        defer { pending.close() }
+        var decision: ((Bool) -> Void)?
+        pending.confirmResume = { _, reply in decision = reply }
+        var queue = SendQueue()
+        let book = try makeFile(directory, name: "pending.epub")
+        _ = queue.enqueue(.init(urls: [book]), readers: readers)
+        pending.pause(queue.first!)
+        pending.setupScreen?.advance?()
+        try expect(decision != nil && pending.setupScreen == nil, "Finder confirmation replaces completion")
+        let reopened = make("reopen")
+        defer { reopened.close() }
+        let timeout = ContinuousClock.now + .seconds(7)
+        while (starts["settings"] == nil || starts["final"] == nil) && ContinuousClock.now < timeout {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        guard let shown = starts["final"], let ready = starts["settings"], let existing = starts["reopen"] else {
+            throw TestFailure(message: "Updater never started")
+        }
+        try expect(shown - finalStart >= .seconds(5) && finalScreen.setupScreen?.page == .ready,
+                   "Wait at least five seconds without requiring a click on Open settings")
+        try expect(ready - start >= .seconds(5) && existing < ready && count == 3,
+                   "Keep the five-second delay through settings, suppress closed and pending windows")
+        decision?(false)
+        settings.beginSetup(progress, showCompletion: true)
+        settings.setupScreen?.finish?()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        try expect(count == 3, "No second request on replay or immediately after a pending send")
     }
 
     private static func settingsAfterSetup(_ directory: URL) throws {

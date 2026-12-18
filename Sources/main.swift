@@ -99,7 +99,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         processingSelections = true
         Task { await processSelections() }
         #if DROP2READ_SPARKLE
-        startUpdates(fromFinder: true)
+        if setup.finished { startUpdates(fromFinder: true) }
         #endif
     }
 
@@ -419,10 +419,10 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         reviewAmazonOnLaunch = false
         reviewFinderOnLaunch = false
 
-        window.show()
         #if DROP2READ_SPARKLE
-        startUpdates(fromFinder: false)
+        window.onReadyForUpdates = { [weak self] in self?.startUpdates(fromFinder: false) }
         #endif
+        window.show()
     }
 
     // Replay just the completed screen once without clearing setup or loading Mail.
