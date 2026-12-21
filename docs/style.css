@@ -215,7 +215,7 @@ footer #timing{width:100%;margin-top:-12px;font-size:12px;line-height:1.5;color:
 .cookie-notice::after{
  content:"";position:absolute;inset:auto 20px 0;height:3px;
  background:#799560;border-radius:3px;transform-origin:left;
- animation:cookie-countdown 5s linear forwards;pointer-events:none
+ animation:cookie-countdown 8s linear forwards;pointer-events:none
 }
 @keyframes cookie-countdown{to{transform:scaleX(0)}}
 .cookie-notice:is(.paused,:focus-within)::after{animation-play-state:paused}
