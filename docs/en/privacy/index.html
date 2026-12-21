@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Drop2Read</title>
+<meta name="description" content="How Drop2Read sends books, what Gmail permissions it uses and how to remove local data.">
+<link rel="canonical" href="https://drop2read.ru/en/privacy/">
+<link rel="alternate" hreflang="ru" href="https://drop2read.ru/privacy/">
+<link rel="alternate" hreflang="en" href="https://drop2read.ru/en/privacy/">
+<link rel="icon" href="../../icon.png">
+<link rel="stylesheet" href="../../privacy.css">
+</head>
+<body>
+<header><nav aria-label="Navigation">
+<a class="brand" href="../"><img src="../../icon.png" alt="" width="47" height="47">Drop2Read</a>
+<div class="langs" role="group" aria-label="Language">
+<a lang="ru" hreflang="ru" href="../../privacy/">RU</a>
+<a lang="en" hreflang="en" href="./" aria-current="page">EN</a>
+</div></nav></header>
+<main>
+<h1>Privacy Policy</h1>
+<time datetime="2026-12-21">Updated December 21, 2026</time>
+<p class="intro">Drop2Read sends files selected on a Mac to a Kindle email address. The email provider and Amazon process the message and attachments. When sending books, Drop2Read does not share copies of books, email addresses or access tokens with the developer.</p>
+
+<h2>How books are sent</h2>
+<p>When a user selects Send to Kindle in Finder, Drop2Read reads the selected files and attaches them to an email. If the attachments exceed the limit for a single message, the app splits them across several messages. Drop2Read uses the Kindle address set in the app or selected for that transfer.</p>
+<p>With the user’s permission, Drop2Read retrieves the list of sender addresses from Apple Mail on macOS. If the user selects this sending method, Drop2Read passes the message to Mail for delivery. This option does not require connecting a Google account to Drop2Read.</p>
+
+<h2 id="gmail">Gmail connection and Google permissions</h2>
+<p>Versions of Drop2Read that support Gmail can send books directly through the Gmail API. Connecting Gmail is optional. Users sign in on Google’s website in a browser. Drop2Read never receives the account password.</p>
+<ul>
+<li><strong>Sender verification.</strong> The <code>openid</code> and <code>email</code> permissions allow Drop2Read to obtain the account’s email address and its verification status. The app displays the address in settings and checks that it matches the selected sender before sending.</li>
+<li><strong>Sending email on the user’s behalf.</strong> The <code>gmail.send</code> permission allows Drop2Read to send email through the Gmail API. The app uses this permission only when the user requests a transfer of selected files to Kindle. This permission does not allow the app to read messages, access contacts or manage drafts.</li>
+</ul>
+<p>Drop2Read sends the sender and recipient addresses, subject, message body, filenames and file contents from the Mac to Gmail over an encrypted connection. Gmail delivers the message to Amazon’s Send to Kindle service. When Gmail accepts a message for sending, it returns a message ID. Drop2Read checks for this ID and does not keep it in a sending history. Acceptance does not guarantee delivery to the Kindle device.</p>
+
+<h2>Data stored on the Mac</h2>
+<p>Drop2Read stores sender addresses, device names, Kindle addresses, the selected sending method and other preferences on the Mac until they are changed or deleted.</p>
+<p>Drop2Read stores a separate refresh token for each connected Gmail account in the macOS Keychain. This token allows the app to send books without requiring the user to sign in again. It remains in the Keychain until the entry is replaced or deleted. Drop2Read obtains a short-lived access token over an encrypted connection and uses it in memory.</p>
+<p>Finder temporarily stores the selected file paths and transfer settings. Drop2Read deletes each request during processing and removes any remaining requests older than 24 hours at startup. The app keeps no archive of sent books. The original files remain in place.</p>
+
+<h2 id="delete">Disconnecting Gmail and deleting data</h2>
+<ol>
+<li><strong>Revoking Google access.</strong> Users can revoke access by selecting Drop2Read in <a href="https://myaccount.google.com/connections">Google Account connections</a> and removing the connection. Each account must be disconnected separately. Switching senders in Drop2Read does not revoke access.</li>
+<li><strong>Removing a token from the Mac.</strong> After quitting Drop2Read, users can search for <code>local.sendtokindle.gmail</code> in Keychain Access and delete the entry for the relevant email address. Revoking access in Google does not erase local settings.</li>
+<li><strong>Resetting addresses and settings.</strong> The <a href="#reset">reset instructions below</a> explain how to remove local data. The developer can provide assistance.</li>
+</ol>
+<details id="reset"><summary>Steps to reset local settings</summary>
+<ol>
+<li>All transfers must finish before the user quits Drop2Read.</li>
+<li>Running <code>defaults delete local.sendtokindle</code> in Terminal deletes the app’s preferences, including the list of senders.</li>
+<li>In Finder, ⇧⌘G opens the Go to Folder dialog. Deleting <code>readers.json</code> from <code>~/Library/Application Support/local.sendtokindle/</code> removes the saved Kindle addresses. Deleting the <code>language</code> file from the same folder resets the app’s language.</li>
+<li>Any remaining transfer requests can be deleted from <code>~/Library/Caches/local.sendtokindle.requests/</code>.</li>
+<li>The procedure under “Removing a token from the Mac” above applies to each Gmail token stored in the Keychain.</li>
+</ol>
+<p>Drop2Read requires setup again after a reset.</p></details>
+<p>Removing the app or revoking access leaves messages in the Sent folder and documents in the Kindle library intact. These copies can be deleted separately through the email provider and Amazon.</p>
+
+<h2>Use of Google data</h2>
+<p>Drop2Read uses Google data only to connect accounts and send selected documents. The developer does not sell this data, use it for advertising, profiling or AI training, or read users’ messages. The website analytics service receives no Google account data.</p>
+<p>Drop2Read’s use and transfer of information received from Google APIs complies with the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements, and the <a href="https://developers.google.com/workspace/workspace-api-user-data-developer-policy">Google Workspace user data and developer policy</a>.</p>
+
+<h2 id="cookies">Website and updates</h2>
+<p>The website runs on <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub Pages</a>. GitHub logs visitor IP addresses for security. The Mac also contacts GitHub during app downloads and when Sparkle checks for updates. These requests do not include books or Gmail account data.</p>
+<p>Yandex Metrica loads when the homepage opens. It uses <a href="https://yandex.com/support/metrica/en/general/cookie-usage">cookies</a> and browser data to count visits, referral sources and download button clicks by page language. Session replay is disabled. Neither this page nor the app runs Metrica. Cookie preferences are available in browser settings.</p>
+<p>The “Got it” button dismisses the cookie notice. The site remembers this in the browser’s local storage until the site data is cleared. This setting applies to both language versions and does not affect Metrica.</p>
+
+<h2 id="changes">Changes to this policy</h2>
+<p>This page displays the current policy and the date of the latest update. If the purposes for using Google data change, Drop2Read will notify users in the app and request consent again before using the data for any new purpose.</p>
+
+<h2 id="contact">Developer contact</h2>
+<p>The developer of Drop2Read is responsible for data processing on the website and in the app.</p>
+<p>For privacy or data deletion questions, users can send a private message through the <a href="https://t.me/its_too_much">developer’s Telegram channel</a>. Only the developer handles support requests at Drop2Read. The developer uses the correspondence to respond and keeps it until the issue is resolved. Messages should not include passwords, access codes or books.</p>
+</main>
+<footer><a href="../">← Back to Drop2Read</a></footer>
+</body>
+</html>
