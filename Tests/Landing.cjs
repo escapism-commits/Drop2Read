@@ -56,7 +56,7 @@ assert.match(css, /\.landscape>:is\(\.distance,\.ridge,\.treeline,\.woods\)\{\s*
 assert(css.includes('border-bottom:32px solid transparent'));
 for (const page of ['index.html', 'en/index.html']) {
   assert.match(read(page), /<svg id="flight" aria-hidden="true"/);
-  assert.match(read(page), /<script src="(?:\.\.\/)?flight\.js\?v=3" defer>/);
+  assert.match(read(page), /<script src="(?:\.\.\/)?flight\.js\?v=4" defer>/);
 }
 const flight = read('flight.js');
 new vm.Script(flight);
@@ -189,7 +189,7 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   events.scroll();
   tick();
   const during = current();
-  assert(during > before && during < total * 568 / 736, 'Smooth a jump in scroll position');
+  assert(during > before && during < before + (total * 568 / 736 - before) * .2, 'Smooth a jump in scroll position');
   y = 750;
   events.scroll();
   tick();
@@ -204,7 +204,10 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   }
   assert(wheel(100));
   tick();
-  assert(pageY > 0 && pageY < 100);
+  assert(pageY > 0 && pageY < 8, 'Wheel motion starts gently');
+  const firstStep = pageY;
+  tick();
+  assert(pageY - firstStep > firstStep, 'Wheel accelerates before easing out');
   assert(wheel(100));
   settle();
   assert.equal(pageY, 200);
@@ -214,9 +217,31 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   events.pointerdown();
   settle();
   assert.equal(pageY, interrupted);
-  assert(!wheel(3.75));
+  assert(wheel(3.75));
+  tick(8);
+  assert(pageY < interrupted + 3, 'Fine input glides even at 120 Hz');
+  for (let i = 0; i < 7; i++) {
+    assert(wheel(3.75));
+    tick(8);
+  }
+  settle();
+  assert.equal(pageY, interrupted + 30, 'Trackpad deltas accumulate without rounding loss');
+  assert(wheel(100));
+  tick();
+  const turn = pageY;
+  assert(wheel(-100));
+  tick();
+  assert(pageY < turn, 'Reversing cancels forward momentum');
+  settle();
+  assert.equal(pageY, turn - 100);
+  assert(wheel(100));
+  tick();
+  pageY = 500;
+  settle();
+  assert.equal(pageY, 500, 'Native scrolling interrupts the glide');
+  assert(!wheel(1, {deltaMode: 2}));
   assert(!wheel(100, {ctrlKey: true}));
-  assert(!wheel(100, {deltaX: 2}));
+  assert(!wheel(2, {deltaX: 100}));
   assert(!wheel(100, {cancelable: false}));
   assert(wheel(120));
   motion.matches = true;
@@ -511,7 +536,7 @@ function visit(path, localStorage) {
 {
   const storage = new Map();
   const localStorage = {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k), removeItem: k => storage.delete(k)};
-  assert(css.includes('animation:cookie-countdown 5s linear'));
+  assert(css.includes('animation:cookie-countdown 8s linear'));
   assert(css.includes('.cookie-notice:hover::after{animation-play-state:paused}'));
   assert(css.includes('.cookie-notice:is(.paused,:focus-within)::after{animation-play-state:paused}'));
   const timed = visit('/en/', localStorage);
