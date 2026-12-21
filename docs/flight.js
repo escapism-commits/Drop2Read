@@ -5,30 +5,25 @@
   const plane = svg.querySelector('#plane');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let length, scale, frame, position, lastTime;
-  let wheelTarget, wheelPosition, wheelVelocity, wheelTime, lastScroll;
+  let wheelTarget, wheelPosition;
 
+  // Smooth stepped mouse wheels. Leave continuous gestures and zoom to the browser.
   function wheel(event) {
-    const lines = event.deltaMode === 1;
     const dy = event.deltaY;
-    if (reduced.matches || !dy || event.deltaMode > 1 || Math.abs(event.deltaX) >= Math.abs(dy) ||
-        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
-        !event.cancelable || event.defaultPrevented) {
+    const lines = event.deltaMode === 1;
+    const stepped = lines || (event.deltaMode === 0 && (Math.abs(dy) === 100 || Math.abs(dy) === 120));
+    if (reduced.matches || !stepped || !dy || event.deltaX || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || !event.cancelable || event.defaultPrevented) {
       stopWheel();
       return;
     }
     const max = document.documentElement.scrollHeight - innerHeight;
-    const continuing = wheelTarget != null && scrollY === lastScroll &&
-      Math.sign(wheelTarget - wheelPosition) === Math.sign(dy);
+    const continuing = wheelTarget != null && Math.sign(wheelTarget - scrollY) === Math.sign(dy);
     const target = Math.max(0, Math.min(max, (continuing ? wheelTarget : scrollY) + dy * (lines ? 32 : 1)));
     if (target === scrollY) return stopWheel();
     event.preventDefault();
-    if (!continuing) {
-      lastScroll = wheelPosition = scrollY;
-      wheelVelocity = 0;
-      // Use a shorter glide for fine trackpad input, which already carries inertia.
-      wheelTime = lines || Math.abs(dy) >= 80 ? 66 : 30;
-    }
     wheelTarget = target;
+    wheelPosition = scrollY;
     schedule();
   }
 
@@ -38,19 +33,12 @@
 
   function advanceWheel(dt) {
     if (wheelTarget == null) return;
-    if (scrollY !== lastScroll) return stopWheel();
-    // Critically damped motion. Keep subpixel precision even if the browser rounds scrollY.
-    const offset = wheelPosition - wheelTarget;
-    const slope = wheelVelocity + offset / wheelTime;
-    const decay = Math.exp(-dt / wheelTime);
-    wheelPosition = wheelTarget + (offset + slope * dt) * decay;
-    wheelVelocity = (wheelVelocity - slope * dt / wheelTime) * decay;
-    if (Math.abs(wheelPosition - wheelTarget) < .25) {
-      wheelPosition = wheelTarget;
-      stopWheel();
-    }
-    scrollTo({top: wheelPosition, behavior: 'instant'});
-    lastScroll = scrollY;
+    if (scrollY !== wheelPosition) return stopWheel();
+    const remaining = wheelTarget - scrollY;
+    const delta = Math.min(Math.abs(remaining), Math.max(1, Math.abs(remaining) * (1 - Math.exp(-dt / 65))));
+    scrollTo({top: scrollY + Math.sign(remaining) * delta, behavior: 'instant'});
+    if (scrollY === wheelPosition || Math.abs(wheelTarget - scrollY) < .5) stopWheel();
+    wheelPosition = scrollY;
   }
 
   function layout() {
@@ -150,7 +138,7 @@
     if (position == null || Math.abs(target - position) < .25 || reduced.matches) {
       position = target;
     } else {
-      position += (target - position) * (1 - Math.exp(-dt / 90));
+      position += (target - position) * (1 - Math.exp(-dt / 55));
     }
     if (position !== target || wheelTarget != null) schedule();
     else lastTime = null;
