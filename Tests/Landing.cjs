@@ -56,7 +56,7 @@ assert.match(css, /\.landscape>:is\(\.distance,\.ridge,\.treeline,\.woods\)\{\s*
 assert(css.includes('border-bottom:32px solid transparent'));
 for (const page of ['index.html', 'en/index.html']) {
   assert.match(read(page), /<svg id="flight" aria-hidden="true"/);
-  assert.match(read(page), /<script src="(?:\.\.\/)?flight\.js\?v=2" defer>/);
+  assert.match(read(page), /<script src="(?:\.\.\/)?flight\.js\?v=3" defer>/);
 }
 const flight = read('flight.js');
 new vm.Script(flight);
@@ -72,7 +72,18 @@ for (const page of ['index.html', 'en/index.html']) {
 }
 for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2560]) {
   const events = {};
-  let nextFrame, y = 740;
+  let nextFrame, y = 740, time = 0, pageY = 0;
+  function tick(ms = 16) {
+    const update = nextFrame;
+    nextFrame = null;
+    time += ms;
+    update?.(time);
+  }
+  function settle() {
+    for (let i = 0; nextFrame && i < 80; i++) tick();
+    assert.equal(nextFrame, null, 'Animation stops once caught up');
+  }
+  const current = () => Number(plane.transform.split('(')[1].split(' ')[0]);
   const motion = { matches: false, addEventListener: (_, fn) => { events.motion = fn; } };
   const element = () => ({ setAttribute(key, value) { this[key] = value; } });
   const route = Object.assign(element(), {
@@ -86,7 +97,10 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   const margin = Math.max(width * .06, (width - 1120) / 2);
   const steps = { getBoundingClientRect: () => ({ left: margin, right: width - margin }) };
   vm.runInNewContext(flight, {
-    innerHeight: 800, document: { documentElement: { clientWidth: width }, querySelector: key => key === "#start ol" ? steps : svg },
+    get scrollY() { return pageY; },
+    scrollTo({top, behavior}) { assert.equal(behavior, 'instant'); pageY = Math.round(top); },
+    cancelAnimationFrame() { nextFrame = null; },
+    innerHeight: 800, document: { documentElement: { clientWidth: width, scrollHeight: 2000 }, querySelector: key => key === "#start ol" ? steps : svg },
     matchMedia: () => motion, addEventListener(type, fn) { events[type] = fn; },
     requestAnimationFrame(fn) { nextFrame = fn; return 1; }
   });
@@ -133,10 +147,7 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   function scrollTo(top) {
     y = top;
     events.scroll();
-    const update = nextFrame;
-    nextFrame = null;
-    update?.();
-    assert.equal(nextFrame, null, 'No autonomous playback');
+    settle();
     const pos = Number(plane.transform.split('(')[1].split(' ')[0]);
     const end = Math.max(0, pos - 28 * (.8 * k));
     const begin = Math.max(0, end - 300 * (.8 * k));
@@ -173,8 +184,45 @@ for (const width of [320, 390, 420, 480, 660, 735, 900, 768, 1023, 1024, 1440, 2
   const forward = positions.map(scrollTo);
   assert.equal(new Set(forward.map(([pose]) => pose)).size, positions.length);
   assert.deepEqual(positions.reverse().map(scrollTo), forward.reverse());
+  const before = current();
+  y = 200;
+  events.scroll();
+  tick();
+  const during = current();
+  assert(during > before && during < total * 568 / 736, 'Smooth a jump in scroll position');
+  y = 750;
+  events.scroll();
+  tick();
+  assert(current() < during && current() > before, 'Reverse during the glide');
+  settle();
+  assert.equal(current(), before);
+
+  function wheel(deltaY, extra = {}) {
+    let prevented = false;
+    events.wheel({deltaY, deltaMode: 0, cancelable: true, preventDefault() { prevented = true; }, ...extra});
+    return prevented;
+  }
+  assert(wheel(100));
+  tick();
+  assert(pageY > 0 && pageY < 100);
+  assert(wheel(100));
+  settle();
+  assert.equal(pageY, 200);
+  assert(wheel(-3, {deltaMode: 1}));
+  tick();
+  const interrupted = pageY;
+  events.pointerdown();
+  settle();
+  assert.equal(pageY, interrupted);
+  assert(!wheel(3.75));
+  assert(!wheel(100, {ctrlKey: true}));
+  assert(!wheel(100, {deltaX: 2}));
+  assert(!wheel(100, {cancelable: false}));
+  assert(wheel(120));
   motion.matches = true;
   events.motion();
+  assert.equal(nextFrame, null);
+  assert(!wheel(100));
   assert.deepEqual(scrollTo(200), scrollTo(600));
 }
 assert(css.includes('.langs a:not([aria-current]):hover'));
@@ -380,7 +428,7 @@ const landingBases = ['https://drop2read.ru/', 'https://escapism-commits.github.
 for (const base of landingBases) {
   for (const language of ['ru', 'en']) {
     const page = read(language === 'ru' ? 'index.html' : 'en/index.html');
-    assert.equal(page.split('analytics.js?v=4"').length, 2);
+    assert.equal(page.split('analytics.js?v=5"').length, 2);
     assert.doesNotMatch(page, /analytics-settings|data-allow|data-deny|id="analytics"/);
     const calls = [], scripts = [];
     let click;
@@ -432,9 +480,12 @@ for (const base of landingBases) {
 }
 
 function visit(path, localStorage) {
-  let dismiss;
+  let dismiss, paused;
+  const events = {};
+  const listen = (type, fn) => { events[type] = fn; };
   const notice = {
-    hidden: true,
+    hidden: true, addEventListener: listen,
+    classList: {toggle(name, on) { assert.equal(name, 'paused'); paused = on; }},
     querySelector(selector) {
       assert.equal(selector, 'button');
       return {addEventListener(type, fn) { assert.equal(type, 'click'); dismiss = fn; }};
@@ -444,6 +495,8 @@ function visit(path, localStorage) {
   vm.runInNewContext(read('analytics.js'), {
     location: new URL(path, landingBases[0]), localStorage, window: {},
     document: {
+      hidden: true, addEventListener: listen,
+      removeEventListener(type) { delete events[type]; },
       querySelector(selector) {
         if (selector === '.cookie-notice') return notice;
         assert.equal(selector, 'a.cta');
@@ -452,12 +505,24 @@ function visit(path, localStorage) {
       createElement: () => ({}), head: {appendChild: s => tags.push(s.src)}
     }
   });
-  return {notice, dismiss, tags};
+  return {notice, dismiss, tags, events, paused};
 }
 
 {
   const storage = new Map();
   const localStorage = {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k), removeItem: k => storage.delete(k)};
+  assert(css.includes('animation:cookie-countdown 5s linear'));
+  assert(css.includes('.cookie-notice:hover::after{animation-play-state:paused}'));
+  assert(css.includes('.cookie-notice:is(.paused,:focus-within)::after{animation-play-state:paused}'));
+  const timed = visit('/en/', localStorage);
+  assert(timed.paused && !timed.notice.hidden);
+  timed.events.animationend({animationName: 'unrelated'});
+  assert(!timed.notice.hidden);
+  timed.events.animationend({animationName: 'cookie-countdown'});
+  assert(timed.notice.hidden);
+  assert(!timed.events.visibilitychange);
+  assert(visit('/', localStorage).notice.hidden);
+  storage.clear();
   const first = visit('/', localStorage);
   assert(!first.notice.hidden);
   assert.equal(first.tags.length, 1);
