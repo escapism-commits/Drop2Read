@@ -219,7 +219,7 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert.equal(page.match(/book\.epub/g)?.length, 2);
   assert(!page.includes('Книга.epub'));
   assert.equal(page.split('>Drop2Read</a>').length, 3);
-  const url = 'https://escapism-commits.github.io/Drop2Read/' + (language === 'ru' ? '' : 'en/');
+  const url = 'https://drop2read.ru/' + (language === 'ru' ? '' : 'en/');
   const titles = [...html.matchAll(/<title>([^<]+)<\/title>/g)];
   const descriptions = [...html.matchAll(/<meta name="description" content="([^"]+)">/g)];
   assert.equal(titles.length, 1);
@@ -376,31 +376,40 @@ async function counts(payload) {
   console.log('PASS Landing pages and GitHub counters');
 })().catch(err => { console.error(err); process.exitCode = 1; });
 
-for (const language of ['ru', 'en']) {
-  const page = read(language === 'ru' ? 'index.html' : 'en/index.html');
-  assert.equal(page.split('analytics.js?v=2"').length, 2);
-  assert.doesNotMatch(page, /analytics-settings|data-allow|data-deny|id="analytics"/);
-  const calls = [], scripts = [];
-  let click;
-  vm.runInNewContext(read('analytics.js'), {
-    window: {ym: (...args) => calls.push(args)},
-    location: {origin: 'https://escapism-commits.github.io', pathname: language === 'ru' ? '/Drop2Read/' : '/Drop2Read/en/'},
-    document: {
-      querySelector(selector) {
-        assert.equal(selector, 'a.cta');
-        return {addEventListener(type, fn) { assert.equal(type, 'click'); click = fn; }};
-      },
-      documentElement: {lang:language}, createElement: () => ({}),
-      head: {appendChild: s => scripts.push(s.src)}
-    }
-  });
-  assert.deepEqual(scripts, ['https://mc.yandex.ru/metrika/tag.js?id=115199052']);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].slice(0,2), [115199052, 'init']);
-  assert.equal(calls[0][2].webvisor, false);
-  click();
-  assert.deepEqual(calls[1].slice(0,3), [115199052, 'reachGoal', 'download_mac']);
-  assert.equal(calls[1][3].language, language);
+const landingBases = ['https://drop2read.ru/', 'https://escapism-commits.github.io/Drop2Read/'];
+for (const base of landingBases) {
+  for (const language of ['ru', 'en']) {
+    const page = read(language === 'ru' ? 'index.html' : 'en/index.html');
+    assert.equal(page.split('analytics.js?v=4"').length, 2);
+    assert.doesNotMatch(page, /analytics-settings|data-allow|data-deny|id="analytics"/);
+    const calls = [], scripts = [];
+    let click;
+    vm.runInNewContext(read('analytics.js'), {
+      window: {ym: (...args) => calls.push(args)},
+      location: new URL(language === 'ru' ? '.' : 'en/', base),
+      document: {
+        querySelector(selector) {
+          if (selector === '.cookie-notice') return null;
+          assert.equal(selector, 'a.cta');
+          return {addEventListener(type, fn) { assert.equal(type, 'click'); click = fn; }};
+        },
+        documentElement: {lang:language}, createElement: () => ({}),
+        head: {appendChild: s => scripts.push(s.src)}
+      }
+    });
+    assert.deepEqual(scripts, ['https://mc.yandex.ru/metrika/tag.js?id=115199052']);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].slice(0,2), [115199052, 'init']);
+    assert.equal(calls[0][2].webvisor, false);
+    click();
+    assert.deepEqual(calls[1].slice(0,3), [115199052, 'reachGoal', 'download_mac']);
+    assert.equal(calls[1][3].language, language);
+  }
+}
+
+for (const url of ['https://example.org/', 'http://drop2read.ru/', 'https://drop2read.ru/privacy/',
+                   'https://drop2read.ru/Drop2Read/', 'https://escapism-commits.github.io/en/']) {
+  vm.runInNewContext(read('analytics.js'), { location: new URL(url), document: {querySelector: () => null} });
 }
 
 const redirect = read('en.html');
@@ -411,13 +420,100 @@ vm.runInNewContext(redirect.split('<script>')[1].split('</script>')[0], {
 });
 assert.equal(destination, 'en/?utm_source=github#faq');
 
-{
+for (const base of landingBases) {
   const storage = new Map();
   const localStorage = {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k)};
-  for (const [pathname, hash] of [['/Drop2Read/', '#exclude-visits'], ['/Drop2Read/en/', '#faq'], ['/Drop2Read/', '']]) {
+  for (const path of ['#exclude-visits', 'en/#faq', '']) {
     vm.runInNewContext(read('analytics.js'), {
-      localStorage, location: {origin:'https://escapism-commits.github.io',pathname,hash}
+      localStorage, location: new URL(path, base), document: {querySelector: () => null}
     }); // Any attempt to load the tag or bind the download handler fails here.
   }
   assert.equal(storage.get('drop2read.excludeVisits'), '1');
 }
+
+function visit(path, localStorage) {
+  let dismiss;
+  const notice = {
+    hidden: true,
+    querySelector(selector) {
+      assert.equal(selector, 'button');
+      return {addEventListener(type, fn) { assert.equal(type, 'click'); dismiss = fn; }};
+    }
+  };
+  const tags = [];
+  vm.runInNewContext(read('analytics.js'), {
+    location: new URL(path, landingBases[0]), localStorage, window: {},
+    document: {
+      querySelector(selector) {
+        if (selector === '.cookie-notice') return notice;
+        assert.equal(selector, 'a.cta');
+        return {addEventListener() {}};
+      },
+      createElement: () => ({}), head: {appendChild: s => tags.push(s.src)}
+    }
+  });
+  return {notice, dismiss, tags};
+}
+
+{
+  const storage = new Map();
+  const localStorage = {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k), removeItem: k => storage.delete(k)};
+  const first = visit('/', localStorage);
+  assert(!first.notice.hidden);
+  assert.equal(first.tags.length, 1);
+  first.dismiss();
+  assert(first.notice.hidden);
+  assert.equal(first.tags.length, 1);
+  const next = visit('/en/', localStorage);
+  assert(next.notice.hidden);
+  assert.equal(next.tags.length, 1);
+  assert.equal(visit('/#exclude-visits', localStorage).tags.length, 0);
+  assert.equal(visit('/en/', localStorage).tags.length, 0);
+  assert.equal(visit('/#include-visits', localStorage).tags.length, 1);
+  const blocked = () => { throw Error('Storage disabled'); };
+  const privateTab = visit('/en/', {getItem:blocked, setItem:blocked});
+  assert(!privateTab.notice.hidden);
+  privateTab.dismiss();
+  assert(privateTab.notice.hidden);
+  assert.equal(privateTab.tags.length, 1);
+}
+console.log('PASS Cookie notice, language change, blocked storage and owner exclusion');
+
+// Both policy pages work without JavaScript.
+for (const lang of ['ru', 'en']) {
+  const prefix = lang === 'ru' ? '' : 'en/';
+  const path = prefix + 'privacy/';
+  const base = landingBases[0];
+  const page = read(path + 'index.html');
+  const home = read(prefix + 'index.html');
+  assert(home.split('<footer ')[1].includes('href="privacy/"'));
+  assert(home.includes('href="privacy/#gmail"'));
+  const notice = home.split('<aside class="cookie-notice"')[1].split('</aside>')[0];
+  assert(notice.includes('hidden>'));
+  assert(notice.includes('href="privacy/#cookies"'));
+  assert.deepEqual([...notice.matchAll(/<button[^>]*>([^<]+)<[/]button>/g)].map(m => m[1]), [lang === 'ru' ? 'Понятно' : 'Got it']);
+  for (const term of ['id="cookies"', 'id="contact"', 'id="changes"', '<code>readers.json</code>', '<code>language</code>',
+                      ...(lang === 'ru' ? ['идентификатор письма', 'до решения вопроса', 'повторно запросит согласие']
+                                         : ['message ID', 'until the issue is resolved', 'request consent again'])]) {
+    assert(page.includes(term), path + ' missing ' + term);
+  }
+  assert(page.includes('<html lang="' + lang + '">'));
+  assert(page.includes('<link rel="canonical" href="' + base + path + '">'));
+  assert.doesNotMatch(page, /<script|analytics\.js|mc\.yandex/i);
+  for (const text of ['id="gmail"', 'openid', 'email', 'gmail.send', 'Limited Use', 'local.sendtokindle.gmail',
+                      'https://myaccount.google.com/connections', 'id="delete"', 'id="reset"', 'https://t.me/its_too_much']) {
+    assert(page.includes(text), path + ' missing ' + text);
+  }
+  for (const [, target, href] of page.matchAll(/<a lang="(ru|en)" hreflang="\1" href="([^"]+)"/g)) {
+    assert.equal(new URL(href, base + path).href, base + (target === 'en' ? 'en/' : '') + 'privacy/');
+  }
+  assert.equal((page.match(/<a lang=/g) || []).length, 2);
+  for (const [, href] of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const url = new URL(href, base + path);
+    if (!url.href.startsWith(base)) continue;
+    const dest = url.pathname.slice(new URL(base).pathname.length);
+    assert(fs.existsSync('docs/' + dest + (dest.endsWith('/') || !dest ? 'index.html' : '')), href);
+    if (url.hash) assert(page.includes('id="' + url.hash.slice(1) + '"'));
+  }
+}
+console.log('PASS Privacy pages, links and language switch');
