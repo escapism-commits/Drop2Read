@@ -1,6 +1,23 @@
 (() => {
-  if (location.origin !== 'https://escapism-commits.github.io' ||
-      !/^\/Drop2Read\/(index\.html|en\/(?:index\.html)?)?$/.test(location.pathname)) return;
+  // Dismissing this notice only controls its visibility.
+  const notice = document.querySelector('.cookie-notice');
+  if (notice) {
+    const key = 'drop2read.cookieNoticeDismissed';
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(key) === '1'; } catch { /* Storage is optional. */ }
+    if (!dismissed) {
+      notice.hidden = false;
+      notice.querySelector('button').addEventListener('click', () => {
+        notice.hidden = true;
+        try { localStorage.setItem(key, '1'); } catch { /* Dismiss for this page only. */ }
+      });
+    }
+  }
+
+  const base = location.origin === 'https://drop2read.ru' ? '/' :
+    location.origin === 'https://escapism-commits.github.io' ? '/Drop2Read/' : null;
+  if (!base || !location.pathname.startsWith(base) ||
+      !/^(?:index\.html|en\/(?:index\.html)?)?$/.test(location.pathname.slice(base.length))) return;
   // Local opt-out for the owner's browser, independent of Yandex login.
   try {
     const key = 'drop2read.excludeVisits';
