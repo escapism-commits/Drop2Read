@@ -4,7 +4,42 @@
   const path = svg.querySelector('#route');
   const plane = svg.querySelector('#plane');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let length, scale, frame;
+  let length, scale, frame, position, lastTime;
+  let wheelTarget, wheelPosition;
+
+  // Smooth stepped mouse wheels. Leave continuous gestures and zoom to the browser.
+  function wheel(event) {
+    const dy = event.deltaY;
+    const lines = event.deltaMode === 1;
+    const stepped = lines || (event.deltaMode === 0 && (Math.abs(dy) === 100 || Math.abs(dy) === 120));
+    if (reduced.matches || !stepped || !dy || event.deltaX || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || !event.cancelable || event.defaultPrevented) {
+      stopWheel();
+      return;
+    }
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const continuing = wheelTarget != null && Math.sign(wheelTarget - scrollY) === Math.sign(dy);
+    const target = Math.max(0, Math.min(max, (continuing ? wheelTarget : scrollY) + dy * (lines ? 32 : 1)));
+    if (target === scrollY) return stopWheel();
+    event.preventDefault();
+    wheelTarget = target;
+    wheelPosition = scrollY;
+    schedule();
+  }
+
+  function stopWheel() {
+    wheelTarget = null;
+  }
+
+  function advanceWheel(dt) {
+    if (wheelTarget == null) return;
+    if (scrollY !== wheelPosition) return stopWheel();
+    const remaining = wheelTarget - scrollY;
+    const delta = Math.min(Math.abs(remaining), Math.max(1, Math.abs(remaining) * (1 - Math.exp(-dt / 65))));
+    scrollTo({top: scrollY + Math.sign(remaining) * delta, behavior: 'instant'});
+    if (scrollY === wheelPosition || Math.abs(wheelTarget - scrollY) < .5) stopWheel();
+    wheelPosition = scrollY;
+  }
 
   function layout() {
     const w = document.documentElement.clientWidth;
@@ -58,6 +93,15 @@
     svg.setAttribute('width', w);
     path.setAttribute('d', d.join(' '));
     length = path.getTotalLength();
+    reset();
+  }
+
+  function reset() {
+    if (frame != null) cancelAnimationFrame(frame);
+    frame = null;
+    stopWheel();
+    position = null;
+    lastTime = null;
     paint();
   }
 
@@ -81,12 +125,24 @@
     path.setAttribute('stroke-dashoffset', -first);
   }
 
-  function paint() {
+  function paint(time) {
     frame = null;
+    const dt = lastTime == null ? 16 : Math.min(50, time - lastTime);
+    lastTime = time;
+    advanceWheel(dt);
     const rect = svg.getBoundingClientRect();
     const y = rect.top + rect.height / 2;
     const progress = Math.max(0, Math.min(1, (innerHeight * .96 - y) / (innerHeight * .92)));
-    const pos = length * (reduced.matches ? .78 : progress);
+    const target = length * (reduced.matches ? .78 : progress);
+    // Interpolate arc length, keeping the plane and trail on the same curve.
+    if (position == null || Math.abs(target - position) < .25 || reduced.matches) {
+      position = target;
+    } else {
+      position += (target - position) * (1 - Math.exp(-dt / 55));
+    }
+    if (position !== target || wheelTarget != null) schedule();
+    else lastTime = null;
+    const pos = position;
     const p = path.getPointAtLength(pos);
     const a = path.getPointAtLength(Math.max(0, pos - 2));
     const b = path.getPointAtLength(Math.min(length, pos + 2));
@@ -104,6 +160,10 @@
   addEventListener('scroll', schedule, { passive: true });
   addEventListener('resize', layout);
   addEventListener('load', schedule);
-  reduced.addEventListener('change', paint);
+  addEventListener('wheel', wheel, { passive: false });
+  for (const type of ['pointerdown', 'touchstart', 'keydown', 'blur']) {
+    addEventListener(type, stopWheel, { passive: true });
+  }
+  reduced.addEventListener('change', reset);
   layout();
 })();

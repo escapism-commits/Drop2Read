@@ -6,11 +6,21 @@
     let dismissed = false;
     try { dismissed = localStorage.getItem(key) === '1'; } catch { /* Storage is optional. */ }
     if (!dismissed) {
-      notice.hidden = false;
-      notice.querySelector('button').addEventListener('click', () => {
+      function pauseInBackground() {
+        notice.classList.toggle('paused', document.hidden);
+      }
+      function dismiss() {
         notice.hidden = true;
+        document.removeEventListener('visibilitychange', pauseInBackground);
         try { localStorage.setItem(key, '1'); } catch { /* Dismiss for this page only. */ }
+      }
+      pauseInBackground();
+      document.addEventListener('visibilitychange', pauseInBackground);
+      notice.querySelector('button').addEventListener('click', dismiss);
+      notice.addEventListener('animationend', event => {
+        if (event.animationName === 'cookie-countdown') dismiss();
       });
+      notice.hidden = false;
     }
   }
 

@@ -212,6 +212,19 @@ footer #timing{width:100%;margin-top:-12px;font-size:12px;line-height:1.5;color:
  background:#fffef9;border:1px solid #dce4d4;border-radius:22px;
  box-shadow:0 6px 28px #223a2a1c;font-size:var(--text-link);line-height:1.45
 }
+.cookie-notice::after{
+ content:"";position:absolute;inset:auto 20px 0;height:3px;
+ background:#799560;border-radius:3px;transform-origin:left;
+ animation:cookie-countdown 5s linear forwards;pointer-events:none
+}
+@keyframes cookie-countdown{to{transform:scaleX(0)}}
+.cookie-notice:is(.paused,:focus-within)::after{animation-play-state:paused}
+@media(hover:hover){
+ .cookie-notice:hover::after{animation-play-state:paused}
+}
+@media(prefers-reduced-motion:reduce){
+ .cookie-notice::after{animation-timing-function:steps(1,end)}
+}
 .cookie-notice p{margin:0}
 .cookie-notice a{white-space:nowrap;text-underline-offset:3px}
 .cookie-notice button{
