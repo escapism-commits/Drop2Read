@@ -290,9 +290,16 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   for (const link of (language === 'ru' ? ['./','en/'] : ['../','./'])) {
     assert(page.includes(link + '"'), link);
   }
-  assert(page.includes('<small>macOS 15+</small>'));
+  assert(!page.includes('macOS 15+'));
   assert(/<details><summary>[^<]+<\/summary><p>[^<]*Apple Silicon[^<]*Intel[^<]*macOS 15/.test(page));
-  assert(/<div class="download-block"><a class="cta"[^]*?<\/a>\s*<small>macOS[^<]*<\/small><\/div>/.test(page));
+  assert.match(page, /<a class="cta"[^>]+><svg class="apple-icon"[^>]+aria-hidden="true"/);
+  const windows = [...page.matchAll(/<button class="windows-download" type="button" disabled>(.*?)<\/button>/g)];
+  assert.equal(windows.length, 1);
+  assert.match(windows[0][1], /^<svg class="windows-icon"[^>]+aria-hidden="true"/);
+  assert.doesNotMatch(windows[0][1], /Скачать|Download|M12 3v12/);
+  assert.equal(windows[0][1].replace(/<svg.*?<\/svg>/, ''), language === 'ru'
+    ? 'Версия для Windows<span>Скоро</span>' : 'Windows version<span>Coming soon</span>');
+  assert.doesNotMatch(windows[0][0], /href=|onclick=|<a /);
   const steps = page.split('<ol>')[1].split('</ol>')[0];
   assert(!steps.includes('<a '));
   const headings = [...steps.matchAll(/<li><h3>([^<]+)<\/h3>/g)].map(match => match[1]);
