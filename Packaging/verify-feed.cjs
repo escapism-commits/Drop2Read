@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 
-function verifyFeed(bytes, key, release) {
+function verifyFeed(bytes, key, release, installer) {
   const end = bytes.indexOf('<!-- sparkle-signatures:');
   assert(end > 0, 'Missing signed feed');
   const trailer = bytes.subarray(end).toString().match(/^<!-- sparkle-signatures:\nedSignature: ([A-Za-z0-9+/=]+)\nlength: (\d+)\n-->\s*$/);
@@ -25,6 +25,12 @@ function verifyFeed(bytes, key, release) {
   assert(dmg && dmg.size > 0, 'Missing release DMG');
   const url = 'https://github.com/escapism-commits/Drop2Read/releases/download/' + release.tag_name + '/' + name;
   assert(text.includes('url="' + url + '"') && text.includes('length="' + dmg.size + '"'));
+  if (installer) {
+    const signature = text.match(/sparkle:edSignature="([A-Za-z0-9+/=]+)"/)?.[1];
+    assert(signature && installer.length === dmg.size &&
+      crypto.verify(null, installer, publicKey, Buffer.from(signature, 'base64')), 'Invalid installer signature');
+  }
+  return dmg;
 }
 if (require.main === module) {
   const [, , feed, metadata] = process.argv;
