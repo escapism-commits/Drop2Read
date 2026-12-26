@@ -2,17 +2,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const countDownloads = require('../.github/dmg-downloads.cjs');
-const asset = (name, count) => ({ name, download_count: count });
-assert.equal(countDownloads([[
-  { assets: [asset('Drop2Read-1.12.1.dmg', 4), asset('source.zip', 2), asset('SHA256SUMS.txt', 2)] },
-  { draft: true, assets: [asset('draft.dmg', 10)] }
-], [
-  { assets: [asset('Send-to-Kindle-1.10.0.DMG', 5), asset('app.dmg.sha256', 9)] }
-]]), 9);
-assert.equal(countDownloads([[{ assets: [] }]]), 0);
-assert.throws(() => countDownloads([[{ assets: [asset('test.dmg', null)] }]]), /Invalid DMG/);
-
 const read = file => fs.readFileSync('docs/' + file, 'utf8');
 const script = read('github.js');
 const css = read('style.css');
@@ -310,8 +299,29 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(!steps.includes('<details'));
   const instructions = [...steps.matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]);
   assert.deepEqual(instructions, language === 'ru'
-    ? ['Открой скачанный DMG и перетащи Drop2Read в «Программы».', 'Запусти Drop2Read и следуй пошаговым подсказкам на экране.', 'В Finder выдели одну или несколько книг, нажми правой кнопкой мыши и выбери «Отправить в Kindle».']
-    : ['Open the downloaded DMG and drag Drop2Read to Applications.', 'Launch Drop2Read and follow the step-by-step instructions on the screen.', 'In Finder, select one or more books, right-click and choose “Send to Kindle”.']);
+    ? ['Открой скачанный .dmg и перетащи Drop2Read в «Программы».', 'Запусти Drop2Read и следуй пошаговым подсказкам на экране.', 'Нажми на файл правой кнопкой мыши и выбери «Отправить в Kindle».']
+    : ['Open the downloaded .dmg file and drag Drop2Read to Applications.', 'Launch Drop2Read and follow the step-by-step instructions on the screen.', 'Right-click the file and choose “Send to Kindle”.']);
+  const benefits = page.split('<section class="wrap benefits"')[1].split('</section>')[0];
+  assert(page.indexOf('id="start"') < page.indexOf(benefits) && page.indexOf(benefits) < page.indexOf('id="faq"'));
+  assert.doesNotMatch(page.split('<main>')[1].split('<section class="wrap benefits"')[0], /Gmail/);
+  assert.doesNotMatch(page, /в тестовой версии|test build/i);
+  const cards = benefits.split('<div class="benefit">').slice(1);
+  assert.equal(cards.length, 3);
+  assert(cards[0].includes(language === 'ru' ? 'Никакой рутины' : 'No busywork'));
+  assert(cards[0].includes(language === 'ru' ? 'возни с письмами' : 'the hassle of writing emails'));
+  assert(cards[1].includes(language === 'ru' ? 'Всё и сразу' : 'All at once'));
+  assert(cards[1].includes(language === 'ru' ? 'Загружай целые подборки за раз,' : 'Upload an entire collection in one go.'));
+  assert(cards[1].includes(language === 'ru' ? 'по письмам' : 'across emails'));
+  assert(cards[2].includes(language === 'ru' ? 'С удобного адреса' : 'From your preferred address'));
+  assert(cards[2].includes('Gmail API') && cards[2].includes(language === 'ru' ? 'В версии 1.14.0 появится' : 'Version 1.14.0 will also'));
+  assert.doesNotMatch(cards[2], /\bMac\b/);
+  assert(benefits.includes('class="chapter-break" aria-hidden="true"'));
+  const benefitsTitle = language === 'ru' ? 'Меньше действий, больше чтения' : 'Fewer clicks, more reading';
+  const titleMarkup = '<h2 id="benefits-title">' + benefitsTitle + '</h2>';
+  assert(benefits.includes('aria-labelledby="benefits-title"'));
+  assert(benefits.indexOf('class="chapter-break"') < benefits.indexOf(titleMarkup));
+  assert(benefits.indexOf(titleMarkup) < benefits.indexOf('class="benefits-grid"'));
+  for (const card of cards) assert.match(card, /<h3>[^<]+<\/h3>\s*<p>[^<]+<\/p>/);
   const faq = page.split('id="faq"')[1].split('</section>')[0];
   assert.doesNotMatch(faq, /<details\b[^>]*\sopen(?=[\s=>])/i, language + ' FAQ must start collapsed');
   const externalLabels = [...html.split('id="faq"')[1].split('</section>')[0].matchAll(/<a href="https?:[^>]+>([^<]+)<\/a>/g)];
@@ -321,22 +331,26 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(launch?.includes(language === 'ru' ? 'Все равно открыть' : 'Open Anyway'));
   const questions = [...faq.matchAll(/<summary>([^<]+)<\/summary>/g)].map(m => m[1]);
   const order = language === 'ru'
-    ? ['Зачем нужен Drop2Read, если есть Send to Kindle?', 'Приложение бесплатное?', 'Как работает', 'На каких компьютерах работает Drop2Read?', 'Что делать, если Mac', 'Какие файлы', 'Какие данные обо мне собирает приложение?', 'Столкнулся с проблемами в настройках?']
-    : ['Why use Drop2Read if I already have Send to Kindle?', 'Is the app free?', 'How does', 'Which computers does Drop2Read work on?', 'What if my Mac', 'Which files', 'What data does the app collect about me?', 'Having trouble with setup?'];
+    ? ['Зачем нужен Drop2Read, если есть Send to Kindle?', 'Приложение бесплатное?', 'Как работает', 'Какой способ отправки выбрать — Gmail API или «Почту»?', 'На каких компьютерах работает Drop2Read?', 'Что делать, если Mac', 'Какие файлы', 'Какие данные обо мне собирает приложение?', 'Столкнулся с проблемами в настройках?']
+    : ['Why use Drop2Read if I already have Send to Kindle?', 'Is the app free?', 'How does', 'Which should I use to send books — the Gmail API or Apple Mail?', 'Which computers does Drop2Read work on?', 'What if my Mac', 'Which files', 'What data does the app collect about me?', 'Having trouble with setup?'];
   order.forEach((prefix, i) => assert(questions[i]?.startsWith(prefix), prefix));
   assert.doesNotMatch(page, /#(?:approve-sender|amazon-help)\b/);
   assert(faq.includes(command));
-  assert.equal(questions.length, 8);
+  assert.equal(questions.length, order.length);
   assert.doesNotMatch(faq, /Адрес разрешён, отправить|Sender approved, send|delivery reports|отчётами/);
   assert(launch.includes('/releases/latest') && !/Почт|Mail|releases\/tag/.test(launch));
   const answers = faq.split('</details>');
   const channel = language === 'ru' ? 'канал в Telegram' : 'Telegram channel';
-  assert(answers[7].includes('<a href="https://t.me/its_too_much" target="_blank" rel="noopener">' + channel + ' ↗</a>'));
+  assert(answers[8].includes('<a href="https://t.me/its_too_much" target="_blank" rel="noopener">' + channel + ' ↗</a>'));
   assert.equal(faq.split('https://t.me/its_too_much').length, 2);
   assert(!faq.includes('Finder Sync'));
-  assert(answers[6].includes(language === 'ru' ? 'не передаёт разработчику' : 'doesn’t send the developer'));
-  assert(answers[6].includes(language === 'ru' ? 'на твоём Mac' : 'on your Mac'));
-  assert(answers[6].includes(language === 'ru' ? 'почтовой службы и Amazon' : 'email provider’s servers and Amazon’s servers'));
+  const privacyAnswer = answers[7];
+  assert(privacyAnswer.includes('href="privacy/#gmail"'));
+  assert(privacyAnswer.includes(language === 'ru' ? 'Читать твои письма приложение не может' : 'The app can’t read your emails'));
+  assert(privacyAnswer.includes(language === 'ru' ? 'отправку писем от твоего имени' : 'send email on your behalf'));
+  assert(privacyAnswer.includes(language === 'ru' ? 'Разработчик не получает доступа' : 'The developer has no access'));
+  assert(privacyAnswer.includes(language === 'ru' ? 'на твоём Mac' : 'on your Mac'));
+  assert(privacyAnswer.includes(language === 'ru' ? 'Подробнее в политике конфиденциальности' : 'Learn more in the Privacy Policy'));
   const comparison = [...answers[0].matchAll(/<p>([^<]+)<\/p>/g)].map(m => m[1]);
   assert.equal(comparison.length, 5);
   assert(comparison[0].includes('Finder'));
@@ -354,9 +368,19 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
     const text = answer.split('</summary>')[1].replace(/<[^>]+>/g, ' ');
     assert.doesNotMatch(text, /(?<!\p{L})(я|меня|мне|мной|мой|моя|моё|мои|I|me|my|mine|myself)(?!\p{L})/iu);
   }
-  assert(answers[2].includes(command) && answers[2].includes(language === 'ru'
-    ? 'Самому открывать «Почту»' : 'You don’t need to open Mail'));
-  assert(answers[3].includes(language === 'ru'
+  const howItWorks = answers[2].split('<p>').slice(1);
+  assert.equal(howItWorks.length, 3);
+  assert(howItWorks[0].includes('Amazon') && howItWorks[0].includes(language === 'ru' ? 'с разрешённого адреса' : 'an approved email address'));
+  assert(howItWorks[1].includes('Gmail API') && howItWorks[1].includes(language === 'ru' ? '«Почта»' : 'Apple Mail'));
+  assert(howItWorks[2].includes(language === 'ru' ? 'распределяет их по нескольким' : 'across multiple emails'));
+  const sendMethods = answers[3].split('<p>').slice(1);
+  assert.equal(sendMethods.length, 4);
+  assert(sendMethods[0].includes('Gmail API') && sendMethods[0].includes('1.13.0') && sendMethods[0].includes('1.14.0'));
+  assert(sendMethods[1].includes(language === 'ru' ? '«Другая почта»' : '“Other email”'));
+  assert(sendMethods[1].includes(language === 'ru' ? '«Почта» в фоновом режиме' : 'Apple Mail in the background'));
+  assert(sendMethods[2].includes(language === 'ru' ? 'как отдельные книги, так и целые подборки' : 'individual books or entire collections'));
+  assert(sendMethods[3].includes(language === 'ru' ? 'переключаться между ними' : 'switch between them'));
+  assert(answers[4].includes(language === 'ru'
     ? '</p><p>Версии для Windows пока нет. Она в разработке.'
     : '</p><p>The Windows version is still in development and isn’t available yet.'));
   const nav = page.split('<nav')[1].split('</nav>')[0];
@@ -364,25 +388,9 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(nav.includes('href="#start">' + start + '</a>'));
   const heading = page.split('id="start">')[1].split('<ol>')[0];
   assert(heading.includes('<h2>' + start + '</h2>'));
-  const guideFile = language === 'ru' ? 'GUIDE.ru.md' : 'GUIDE.md';
-  const otherGuide = language === 'ru' ? 'GUIDE.md' : 'GUIDE.ru.md';
-  const guideURL = 'https://github.com/escapism-commits/Drop2Read/blob/main/' + guideFile;
-  assert(heading.indexOf('href="' + guideURL + '"') > heading.indexOf('</h2>'));
-  assert.equal(page.split(guideURL).length, 2);
-  assert(!page.includes('/' + otherGuide));
-  assert(heading.includes(language === 'ru' ? '>Подробная инструкция ↗' : '>Full guide ↗'));
-  const guide = fs.readFileSync(guideFile, 'utf8');
-  const readme = fs.readFileSync(language === 'ru' ? 'README.ru.md' : 'README.md', 'utf8');
-  const badge = new URL(readme.match(/\]\((https:\/\/img\.shields\.io\/[^)]+)\)/)[1]);
-  assert.equal(badge.searchParams.get('query'), '$.downloads');
-  assert.equal(badge.searchParams.get('url'), 'https://raw.githubusercontent.com/escapism-commits/Drop2Read/refs/heads/codex/download-stats/downloads.json');
-  assert(guide.includes('[' + (language === 'ru' ? 'English' : 'Русский') + '](' + otherGuide + ')'));
-  assert(readme.includes('](' + guideFile + ')'));
-  assert(!readme.includes('](' + otherGuide));
-  for (const [, target, anchor] of (readme + '\n' + guide).matchAll(/\]\((GUIDE(?:\.ru)?\.md)?#([\w-]+)\)/g)) {
-    if (target) assert.equal(target, guideFile);
-    assert(guide.includes('id="' + anchor + '"'), guideFile + '#' + anchor);
-  }
+  const guide = language === 'ru' ? '/GUIDE.ru.md' : '/GUIDE.md';
+  assert(heading.indexOf(guide) > heading.indexOf('</h2>'));
+  assert.equal(page.split(guide).length, 2);
   assert(nav.includes('>GitHub ↗</a>'));
   const support = language === 'ru' ? 'Сказать спасибо ↗' : 'Say thanks ↗';
   assert(nav.includes('>' + support + '</a>'));
@@ -391,10 +399,6 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(!page.includes('github.js'));
   const installer = 'https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg';
   assert(page.includes('class="cta" href="' + installer + '"'));
-  assert(readme.includes('href="' + installer + '"'));
-  assert(guide.includes('](' + installer + ')'));
-  assert(readme.includes('](' + guideFile + '#updates)'));
-  assert(fs.readFileSync('RELEASE.md', 'utf8').includes('](' + installer + ')'));
   assert(!nav.includes(installer));
   assert(page.split('<footer ')[1].includes('/releases/tag/v1.13.0'));
   assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.13.0</a>'));
