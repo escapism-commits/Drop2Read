@@ -17,21 +17,28 @@
 
 <div align="center">
 
-[Сайт](https://escapism-commits.github.io/Drop2Read/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_website) · [Подробная инструкция](GUIDE.ru.md) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
+[Сайт](https://drop2read.ru/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_website) · [Подробная инструкция](GUIDE.ru.md) · [Что нового](https://github.com/escapism-commits/Drop2Read/releases/latest)
 
 </div>
 
 ## Как это работает
 
-Выдели в Finder одну или несколько книг, щёлкни по ним правой кнопкой мыши и выбери **«Отправить в Kindle»**. Drop2Read создаст письмо в «Почте» на Mac, прикрепит файлы и отправит их на адрес Kindle. Всё это происходит в фоне.
+У каждого Kindle есть свой адрес электронной почты. Нажми на книгу правой кнопкой мыши в Finder и выбери **«Отправить в Kindle»**. Drop2Read прикрепит файл к письму и отправит его в фоне. Когда Amazon обработает письмо, книга появится в библиотеке.
 
 ## Как начать
 
-1. **Установи приложение.** Открой скачанный DMG и перетащи Drop2Read в «Программы».
-2. **Пройди настройку.** Запусти Drop2Read. Мастер поможет найти адрес Kindle, выбрать отправителя из «Почты», проверить его адрес в Amazon и включить расширение Finder.
-3. **Отправь первую книгу.** Если macOS запросит доступ к папке с книгами, разреши его. Окно Drop2Read можно закрыть — команда в Finder останется доступна.
+1. **Установи приложение.** Открой скачанный .dmg и перетащи Drop2Read в «Программы».
+2. **Пройди настройку.** Введи адрес Kindle, выбери отправителя и добавь его в список разрешённых адресов Amazon. Мастер подскажет, как включить расширение Finder.
+3. **Отправь первую книгу.** В Finder нажми на файл правой кнопкой мыши и выбери **«Отправить в Kindle»**. Если macOS запросит доступ к папке с книгами, разреши его.
 
-[Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Обновления](GUIDE.ru.md#updates) · [Частые вопросы](https://escapism-commits.github.io/Drop2Read/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_faq#faq)
+## С какой почты можно отправлять книги?
+
+- **[Gmail](GUIDE.ru.md#gmail).** Начиная с версии 1.14.0 можно подключить Gmail напрямую. Drop2Read отправит книги через Gmail API без запуска «Почты».
+- **[Другая почта](GUIDE.ru.md#mail).** Выбери ящик из приложения «Почта» на Mac. Подойдут, например, iCloud, Яндекс Почта или Mail.ru.
+
+Можно подключить несколько адресов и [переключаться между ними](GUIDE.ru.md#settings) в настройках. Если уже отправляешь книги через «Почту», подключать Gmail необязательно.
+
+[Если Mac блокирует запуск](GUIDE.ru.md#launch) · [Обновления](GUIDE.ru.md#updates) · [Частые вопросы](https://drop2read.ru/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=ru_faq#faq)
 
 ## А если книг много?
 
@@ -45,7 +52,7 @@
 
 Drop2Read — бесплатное приложение с открытым исходным кодом и лицензией [GPLv3](LICENSE). Если отправлять книги стало проще, можно сказать спасибо разработчику [на Boosty](https://boosty.to/its_too_much/donate).
 
-[Сборка из исходников и тесты](GUIDE.ru.md#build) · [Конфиденциальность](GUIDE.ru.md#privacy)
+[Сборка из исходников и тесты](GUIDE.ru.md#build) · [Как хранятся данные](GUIDE.ru.md#privacy) · [Политика конфиденциальности](https://drop2read.ru/privacy/)
 
 Независимый проект, не связанный с Amazon.
 

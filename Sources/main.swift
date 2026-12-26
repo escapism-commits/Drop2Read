@@ -43,7 +43,21 @@ final class KindleApp: NSObject, NSApplicationDelegate {
 
     private var processingSelections = false
 
+    @objc private func workspaceActivated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.bundleIdentifier == MailAutomation.bundleID else { return }
+        // Once the user takes over Mail, even hiding it again must not end it.
+        mailAutomation?.lookup.relinquish()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        mailAutomation?.lookup.closeIfHidden()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         DispatchQueue.global(qos: .utility).async { FinderRequest.pruneExpired() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             if !self.receivedFiles { self.showSettings() }
@@ -132,13 +146,13 @@ final class KindleApp: NSObject, NSApplicationDelegate {
         if dismissStatus == nil { terminateIfIdle() }
     }
 
-    private func showAccepted(using mail: MailAutomation) {
-        showStatus(MailDeliveryStatus.sent.title, symbol: "checkmark", help: .sent)
+    private func showAccepted(using mail: MailAutomation?) {
+        showStatus(MailDeliveryStatus.sent.title, symbol: "checkmark", help: mail == nil ? nil : .sent)
         dismissStatus = Task {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
+            if settings.bool(forKey: closeMailKey) { mail?.closeMail() }
             statusPanel?.orderOut(nil)
-            if settings.bool(forKey: closeMailKey) { mail.closeMail() }
             dismissStatus = nil
             terminateIfIdle()
         }
@@ -234,6 +248,44 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             return false
         }
         guard confirmSender(sender, recipient: reader.address) else { return false }
+        if SenderProvider.selected(for:sender) == .gmail {
+            var accepted = 0
+            var submitting = false
+            showStatus(localized("Отправляем через Gmail…", "Sending via Gmail…"), symbol: "envelope")
+            do {
+                guard let client = GmailClient.installed else { throw GmailError.login }
+                GmailStartSound.begin(enabled: settings.bool(forKey: GmailStartSound.key), play: GmailStartSound.play)
+                let access = try await client.access(for:sender)
+                for urls in plan.batches {
+                    let raw = try await Task.detached {
+                        try GmailMessage.raw(sender:sender,recipient:reader.address,files:urls)
+                    }.value
+                    guard entry.matches(configuredReaders()),
+                          request.readerID != nil || settingsWindow?.matchesSavedReader(reader) != false,
+                          settingsWindow?.hasKindleAddressDraft != true,
+                          settings.string(forKey:senderKey) == sender,
+                          SenderProvider.selected(for:sender) == .gmail else { throw GmailError.invalid }
+                    submitting = true
+                    try await client.send(raw:raw,access:access)
+                    submitting = false
+                    accepted += 1
+                }
+                #if DROP2READ_SPARKLE
+                completedFinderSend = true
+                #endif
+                showAccepted(using:nil)
+                return true
+            } catch {
+                statusPanel?.orderOut(nil)
+                let uncertain = submitting && (error as? GmailError) != .rejected
+                let title = uncertain ? localized("Gmail не подтвердил отправку", "Gmail did not confirm sending") :
+                    localized("Не удалось отправить через Gmail", "Couldn’t send via Gmail")
+                let advice = uncertain ? localized("Проверь «Отправленные» в Gmail перед повторной отправкой.", "Check Sent in Gmail before retrying.") :
+                    localized("Проверь файлы и подключение. Если доступ истёк, заново подключи аккаунт Gmail.", "Check the files and connection. If access has expired, reconnect your Gmail account.")
+                showAlert(title, details: localized("Подтверждено писем: ", "Confirmed messages: ") + String(accepted) + "/" + String(plan.batches.count) + ". " + advice)
+                return accepted > 0
+            }
+        }
         guard let mail = mailConnection() else {
             showSendNotice(SendNotice(.failed))
             return false
@@ -261,7 +313,8 @@ final class KindleApp: NSObject, NSApplicationDelegate {
                 guard entry.matches(configuredReaders()),
                       request.readerID != nil || settingsWindow?.matchesSavedReader(reader) != false,
                       settingsWindow?.hasKindleAddressDraft != true,
-                      settings.string(forKey: senderKey) == sender else {
+                      settings.string(forKey: senderKey) == sender,
+                      SenderProvider.selected(for:sender) == .mail else {
                     statusPanel?.orderOut(nil)
                     if accepted > 0 {
                         showSendNotice(SendNotice(.readerUnavailable, accepted: accepted, total: plan.batches.count))
@@ -361,6 +414,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             readers: configuredReaders(),
             senderAddress: settings.string(forKey: senderKey) ?? "",
             closesMail: settings.bool(forKey: closeMailKey),
+            playsSound: settings.bool(forKey: GmailStartSound.key),
             replacing: previous
         )
 
@@ -385,6 +439,10 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             }
         }
         window.manageFinder = { FIFinderSyncController.showExtensionManagementInterface() }
+        window.bringMailForward = { [weak self] in
+            self?.mailAutomation?.lookup.relinquish()
+            MailAutomation.bringToFrontForSetup()
+        }
         window.explainMailSetup = {
             let alert = KindleInterface.mailSetupAlert()
             return alert.runModal() == .alertFirstButtonReturn
@@ -399,7 +457,15 @@ final class KindleApp: NSObject, NSApplicationDelegate {
             try $0.save()
             settings.removeObject(forKey: recipientKey)
         }
-        window.onSaveSender = { settings.set($0, forKey: senderKey) }
+        window.loadAuthorizedAccounts = { [weak self] in
+            guard let mail = self?.mailConnection() else { throw MailAutomation.Failure(code:0,details:"Mail unavailable") }
+            return try await mail.accounts(prompt:false)
+        }
+        window.onSaveSender = { address, provider in
+            provider.save(for:address,in:settings)
+            settings.set(address,forKey:senderKey)
+        }
+        window.onSaveSound = { settings.set($0, forKey: GmailStartSound.key) }
         window.onSaveCloseMail = { settings.set($0, forKey: closeMailKey) }
         window.onLanguageChange = { [weak self, weak window] language in
             guard let self, let window else { return }
@@ -463,7 +529,7 @@ final class KindleApp: NSObject, NSApplicationDelegate {
 MainActor.assumeIsolated {
     KindleTheme.current = .load(from: settings)
     AppLanguage.current = .load()
-    settings.register(defaults: [closeMailKey: true])
+    settings.register(defaults: [closeMailKey: true, GmailStartSound.key: true])
     let app = NSApplication.shared
     app.applicationIconImage = KindleTheme.current.icon
     let delegate = KindleApp()

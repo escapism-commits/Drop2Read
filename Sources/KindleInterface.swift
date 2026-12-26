@@ -14,7 +14,7 @@ enum KindleInterface {
     }
 
     static func guideArrowColor(for theme: KindleTheme) -> NSColor {
-        let light = theme.swatch.blended(withFraction: 0.56, of: .white) ?? .white
+        let light = theme.lightAccent
         let tint = theme.accent.blended(withFraction: 0.10, of: .white) ?? theme.accent
         return tint.inDarkMode(light)
     }
@@ -91,6 +91,8 @@ extension NSColor {
         }
     }
 
+    static let graphiteAction = NSColor(srgbRed: 0.39, green: 0.39, blue: 0.42, alpha: 1)
+    static let graphitePanel = NSColor(srgbRed: 0.18, green: 0.18, blue: 0.195, alpha: 1)
     static let canvas = NSColor.white.inDarkMode(NSColor(srgbRed: 0.125, green: 0.125, blue: 0.135, alpha: 1))
     static let fieldSurface = NSColor.white.inDarkMode(NSColor(white: 0.21, alpha: 1))
 }
@@ -98,15 +100,15 @@ extension NSColor {
 extension KindleTheme {
     var controlOutline: NSColor {
         // Keep the stroke opaque over both selected and unselected backgrounds.
-        (strong.blended(withFraction: 0.45, of: .white) ?? strong).inDarkMode(.systemGray)
+        (strong.blended(withFraction: 0.45, of: .white) ?? strong).inDarkMode(NSColor(white: 0.58, alpha: 1))
     }
 
-    var lightAccent: NSColor { swatch.blended(withFraction: 0.42, of: .white) ?? .white }
+    var lightAccent: NSColor { NSColor(white: 0.88, alpha: 1) }
     var emphasis: NSColor { strong.inDarkMode(lightAccent) }
     var panelBackground: NSColor {
-        background.inDarkMode(NSColor(srgbRed: 0.18, green: 0.18, blue: 0.195, alpha: 1))
+        background.inDarkMode(.graphitePanel)
     }
-    var textSelection: NSColor { selection.inDarkMode(.selectedTextBackgroundColor) }
+    var textSelection: NSColor { selection.inDarkMode(.graphiteAction) }
 }
 
 var accent: NSColor {
@@ -143,7 +145,7 @@ private final class SaveAddressButton: PointingHandButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let theme = KindleTheme.current
-        let tint = theme.strong
+        let tint = theme.strong.inDarkMode(.graphiteAction)
         let fill = isHighlighted ? tint.shadow(withLevel: 0.2) : hovered ? tint.highlight(withLevel: 0.1) : tint
         (fill ?? tint).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
@@ -197,12 +199,12 @@ final class LanguagePicker: NSSegmentedControl {
             let frame = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: bounds.height)
             let selected = isSelected(forSegment: index)
             if selected {
-                theme.swatch.setFill()
+                theme.swatch.inDarkMode(.graphiteAction).setFill()
                 frame.fill()
             }
             let title = NSAttributedString(string: label(forSegment: index) ?? "", attributes: [
                 .font: titleFont(forSegment: index),
-                .foregroundColor: selected ? theme.languageForeground : NSColor.labelColor
+                .foregroundColor: selected ? theme.languageForeground.inDarkMode(.white) : NSColor.labelColor
             ])
             let size = title.size()
             // Center visible glyphs between the inner edges of the stroke and divider.
@@ -336,12 +338,19 @@ final class HeaderBackground: NSView {
     static let brandColor = NSColor(srgbRed: 34/255, green: 58/255, blue: 42/255, alpha: 1).inDarkMode(.labelColor)
     var languageFrame: NSRect = .zero
 
+    func placePrivacyLink(_ link: NSButton, in content: NSView, rightEdge: CGFloat, centerY: CGFloat) {
+        link.alignment = .right
+        link.setFrameOrigin(NSPoint(x: rightEdge - link.frame.width, y: centerY - link.frame.height / 2))
+        link.autoresizingMask = .minXMargin
+        content.addSubview(link)
+    }
+
     var textEnd: CGFloat = 0
 
     // Top-left coordinates in the 488 × 121 header.
     static let sparks: [(x: CGFloat, y: CGFloat, diameter: CGFloat, alpha: CGFloat)] = [
-        (286, 63, 20, 0.169 * 0.85), (361, 79, 50, 0.2275 * 0.85), (431, 64, 30, 0.1885 * 0.85),
-        (453.5, 28, 13, 0.286 * 0.85), (325, 32, 10.5, 0.195 * 0.85)
+        (253, 72, 21, 0.169 * 0.85), (327, 47, 50, 0.2275 * 0.85), (411, 54, 24, 0.1885 * 0.85),
+        (450, 28, 13, 0.286 * 0.85), (277, 28, 11, 0.195 * 0.85)
     ]
 
     override func draw(_ dirtyRect: NSRect) {
@@ -355,8 +364,9 @@ final class HeaderBackground: NSView {
         let ink = theme.accent.inDarkMode(NSColor(white: 0.76, alpha: 1))
         context.saveGState()
         for (x, y, diameter, alpha) in Self.sparks {
-            let center = CGPoint(x: bounds.maxX - (488 - x) * scale, y: bounds.midY + (60.5 - y) * scale)
-            // Skip the star behind the language control without moving the others.
+            // Scale from the top right so the lower spark clears the privacy link in narrow windows.
+            let center = CGPoint(x: bounds.maxX - (488 - x) * scale, y: bounds.maxY - y * scale)
+            // The wizard uses the space of the right-hand spark for its language picker.
             if languageFrame.contains(center) { continue }
             context.setFillColor(ink.withAlphaComponent(alpha).cgColor)
             KindleGlyph.drawSpark(in: context, center: center, diameter: diameter * scale)
@@ -474,12 +484,15 @@ private final class AddressFieldCell: NSTextFieldCell {
 
 final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private static var closeMailTitle: String { localized("Закрывать Почту после отправки", "Quit Mail after sending") }
-    private static var closeMailHelp: String { localized("Включено. Почта закроется после отправки книги, даже если была открыта заранее.\n\nВыключено. Почта останется открытой после отправки.", "On — Mail quits after sending, even if it was already open.\n\nOff — Mail stays open after sending.") }
+    private static var closeMailHelp: String {
+        localized("При отправке книг через «Почту» она автоматически закроется, даже если была открыта заранее.",
+                  "When you send books through Mail, it quits automatically afterward, even if it was already open.")
+    }
     // Keep each Russian Kindle menu label together in the narrow popover and guide.
     private static let kindleEmailSectionRU = "Адрес электронной почты Kindle"
     private static let kindlePathRU = "«Все настройки» → «Ваша учётная запись» → «\(kindleEmailSectionRU)»"
     private static var recipientHelp: String { localized("На читалке открой \(kindlePathRU). Введи указанный там адрес, который заканчивается на @kindle.com.", "On your Kindle, open All Settings → Your Account → Send to Kindle Email. Enter the address ending in @kindle.com.") }
-    private static var senderHelp: String { localized("Выбери адрес из «Почты» на Mac. Если его нет в списке, нажми «\(AddressMenu.addSenderTitle)». Лучше использовать адрес, на который зарегистрирован твой аккаунт Amazon.", "Choose an address from Mail on this Mac. If it’s missing, select “\(AddressMenu.addSenderTitle)”. We recommend the address you use for your Amazon account.") }
+    private static var senderHelp: String { localized("Выбери адрес Gmail или «Почты» на Mac. Если его нет в списке, нажми «\(AddressMenu.addSenderTitle)». Лучше использовать адрес, на который зарегистрирован твой аккаунт Amazon.", "Choose a Gmail address or an address from Mail on this Mac. If it’s missing, select “\(AddressMenu.addSenderTitle)”. We recommend the address you use for your Amazon account.") }
 
     // Only the guide uses these breaks. Keep each separator one UTF-16 unit
     // so the original formatting ranges and navigation indices remain valid.
@@ -542,10 +555,11 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         return firstGap
     }
 
-    private static func guideText(extensionHeight: CGFloat) -> (text: NSAttributedString, headings: [GuideHeading], hints: [(range: NSRange, indent: CGFloat)], examples: [Int]) {
+    private static func guideText(extensionHeight: CGFloat, gmailAvailable: Bool, width: CGFloat) -> (text: NSAttributedString, headings: [GuideHeading], hints: [(range: NSRange, indent: CGFloat)], examples: [Int], icons: [(index: Int, provider: SenderProvider)]) {
         var headings: [GuideHeading] = []
         var hints: [(range: NSRange, indent: CGFloat)] = []
         var examples: [Int] = []
+        var icons: [(Int, SenderProvider)] = []
         let text = NSMutableAttributedString()
         let size = KindleSelection.maxMegabytes
         let count = KindleSelection.maxAttachments
@@ -565,7 +579,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             let style = NSMutableParagraphStyle()
             style.lineSpacing = 3
             style.paragraphSpacing = hintIndent == nil ? 10 : 20
-            let exampleHeight = step == 3 ? extensionHeight : (step == 1 || step == 2 ? GuideFieldSnapshot.height : 0)
+            let exampleHeight = step == 3 ? extensionHeight : (step == 1 || (step == 2 && !gmailAvailable) ? GuideFieldSnapshot.height : 0)
             if exampleHeight > 0 { style.paragraphSpacing += exampleHeight + 10 }
             if let hintIndent {
                 style.paragraphSpacingBefore = 10
@@ -596,16 +610,18 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
         let command = AppLanguage.current.finderCommand
         heading(localized("О приложении", "About the app"), section: true)
+        let methods = gmailAvailable ? localized("Gmail или «Почту» на Mac", "Gmail or Mail on your Mac")
+                                     : localized("«Почту» на Mac", "Mail on your Mac")
         paragraph(localized(
-            "Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «\(command)» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
-            "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “\(command)” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail."),
+            "По команде «\(command)» в контекстном меню Finder Drop2Read прикрепляет выбранные книги к письму и отправляет их на твой адрес Kindle через \(methods).",
+            "When you choose “\(command)” from the Finder shortcut menu, Drop2Read attaches the selected books to an email and sends them to your Kindle address using \(methods)."),
             emphasis: [command])
 
         heading(localized("Мастер настройки", "Setup Wizard"), section: true)
         let wizardPath = "Drop2Read → \(setupWizardCommand)".replacingOccurrences(of: " ", with: "\u{00A0}")
         paragraph(localized(
-            "Мастер проведёт по всем четырём шагам. Чтобы пройти их ещё раз, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
-            "The wizard guides you through all four steps. To go through them again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place."),
+            "Мастер поможет настроить Drop2Read за несколько простых шагов. Чтобы повторить настройку, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
+            "The wizard guides you through setup in a few simple steps. To run it again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place."),
             emphasis: [wizardPath])
 
         heading(localized("Настройка вручную", "Manual setup"), section: true)
@@ -620,10 +636,56 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             "To find your Kindle address, go to All Settings → Your Account → Send to Kindle Email. The address shown there ends in @kindle.com."),
             hintIndent: stepIndent, emphasis: [localized(kindleEmailSectionRU, "Send to Kindle Email")])
 
-        paragraph(localized(
-            "В поле «Адрес отправителя» выбери почту, с которой будут отправляться книги. При нажатии на поле адреса из «Почты» подтянутся автоматически. Если нужного адреса ещё нет в «Почте», нажми «\(AddressMenu.addSenderTitle)».",
-            "In the Sender address field, choose the email address you’ll send books from. When you click the field, your addresses from Mail appear automatically. If the address you want isn’t in Mail yet, click “\(AddressMenu.addSenderTitle)”."),
-            step: 2, emphasis: [localized("Адрес отправителя", "Sender address"), AddressMenu.addSenderTitle])
+        let addSender = AddressMenu.addSenderTitle
+        let sender = localized(
+            "В поле «Адрес отправителя» выбери свой почтовый адрес. Если его нет в списке, нажми «\(addSender)»",
+            "In the Sender address field, choose your email address. If it’s missing, click “\(addSender)”")
+        let senderEmphasis = [localized("Адрес отправителя", "Sender address"), addSender]
+        let mailPermission = localized(
+            "Разреши Drop2Read управлять «Почтой», чтобы загрузить адреса и отправлять книги.",
+            "Allow Drop2Read to control Mail so it can list your addresses and send books.")
+        if gmailAvailable {
+            paragraph(sender + localized(" и выбери один из двух способов.", " and choose one of the two options."),
+                      step: 2, emphasis: senderEmphasis)
+
+            func option(_ provider: SenderProvider, title: String, caption: String, body: String) {
+                let style = NSMutableParagraphStyle()
+                style.firstLineHeadIndent = stepIndent + 27
+                style.headIndent = style.firstLineHeadIndent
+                style.paragraphSpacingBefore = 6
+                style.lineSpacing = 3
+                style.paragraphSpacing = provider == .mail ? GuideFieldSnapshot.height + 20 : 10
+                icons.append((text.length, provider))
+                let line = NSMutableAttributedString(string: guideSpacing(title), attributes: [
+                    .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor
+                ])
+                let detail = NSAttributedString(string: guideSpacing(caption), attributes: [
+                    .font: NSFont.systemFont(ofSize: 12),
+                    .foregroundColor: NSColor(white: 0.37, alpha: 1).inDarkMode(NSColor(white: 0.78, alpha: 1))
+                ])
+                // Keep the entire caption together when it needs a line of its own.
+                let fits = line.size().width + 10 + detail.size().width <= width - style.headIndent
+                line.append(NSAttributedString(string: fits ? "\u{2002}\u{2009}" : "\u{2028}",
+                                               attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]))
+                line.append(detail)
+                line.append(NSAttributedString(string: "\u{2028}" + guideSpacing(body) + "\n", attributes: [
+                    .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor
+                ]))
+                line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+                text.append(line)
+            }
+
+            let permission = GmailPermissionOverlay.permissionTitle
+            option(.gmail, title: "Gmail", caption: localized("Напрямую, без запуска «Почты»", "Directly, without opening Mail"),
+                   body: localized(
+                    "Войди в Google. Если появится пункт «\(permission)», проверь, что рядом стоит галочка. Затем нажми «Продолжить».",
+                    "Sign in to Google. If you see “\(permission)”, make sure the box next to it is checked. Then click “Continue”."))
+            option(.mail, title: localized("Другая почта", "Other email"),
+                   caption: localized("Через приложение «Почта» на Mac", "Using Mail on your Mac"), body: mailPermission)
+            examples.append(text.length - 2)
+        } else {
+            paragraph(sender + ".\u{2028}" + mailPermission, step: 2, emphasis: senderEmphasis)
+        }
         paragraph(localized(
             "Перед первой отправкой проверь адрес отправителя на сайте Amazon в разделе Manage Your Content and Devices → Preferences → Personal Document Settings. Если адреса нет в списке разрешённых, нажми Add a new e-mail address, введи адрес отправителя и нажми Add Address.",
             "Before sending, check the sender in Manage Your Content and Devices → Preferences → Personal Document Settings on Amazon. If the sender is missing from the approved list, click Add a new e-mail address, enter the sender’s address, then click Add Address."),
@@ -631,8 +693,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
         heading(localized("Настройка Finder", "Finder setup"))
         paragraph(localized(
-            "Чтобы команда «\(command)» появилась в контекстном меню Finder, открой «Системные настройки» → «Основные» → «Объекты входа и расширения». Нажми ⓘ рядом с «Источники файлов» и включи «Drop2Read».",
-            "To add “\(command)” to the Finder shortcut menu, go to System Settings → General → Login Items & Extensions. Click ⓘ next to File Providers and enable Drop2Read."),
+            "Чтобы команда «\(command)» появилась в контекстном меню Finder, открой «Системные настройки» → «Основные» → «Объекты входа и расширения». Нажми ⓘ рядом с «Источники файлов» и включи «Drop2Read». Если команда не появилась, выключи расширение и включи его ещё раз.",
+            "To add “\(command)” to the Finder shortcut menu, go to System Settings → General → Login Items & Extensions. Click ⓘ next to File Providers and enable Drop2Read. If the command is missing, turn the extension off and back on."),
             step: 3, emphasis: [command])
 
         heading(localized("Отправка", "Sending"), section: true)
@@ -641,9 +703,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             "Выдели одну или несколько книг в Finder. Нажми на выделение правой кнопкой мыши и выбери «\(command)».",
             "Select one or more books in Finder. Right-click your selection and choose “\(command)”."), emphasis: [command])
         paragraph(localized(
-            "При выборе отправителя или первой отправке разреши приложению управлять «Почтой» и предоставь доступ к папке с книгами.",
-            "When you choose a sender or send books for the first time, allow the app to control Mail and grant it access to the folder containing your books."),
-            hintIndent: 0, emphasis: [localized("управлять «Почтой»", "control Mail"), localized("доступ к папке", "access to the folder")])
+            "Если macOS запросит доступ к папке с выбранными книгами, разреши его.",
+            "If macOS asks for access to the folder containing your books, allow it."),
+            hintIndent: 0, emphasis: [localized("доступ к папке", "access to the folder")])
 
         heading(localized("Ограничения", "Limits"))
         let formats = KindleSelection.supportedFormats.joined(separator: ", ")
@@ -672,12 +734,12 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         #endif
 
         text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1))
-        return (text, headings, hints, examples)
+        return (text, headings, hints, examples, icons)
     }
 
     private let donationImage: NSImage?
     private static let donationURL = URL(string: "https://boosty.to/its_too_much/donate?qr=true")!
-    private static let inputBorder = NSColor(srgbRed: 0.82, green: 0.82, blue: 0.84, alpha: 1).inDarkMode(NSColor(white: 0.38, alpha: 1))
+    private static let inputBorder = NSColor(srgbRed: 0.82, green: 0.82, blue: 0.84, alpha: 1).inDarkMode(NSColor(white: 0.51, alpha: 1))
 
     private let recipient = NSTextField()
     private let recipientOutline = NSBox()
@@ -708,7 +770,6 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     private let senderOutline = NSBox()
     private weak var senderPicker: NSButton?
     private var accountsBeforeSettings: Set<String>?
-    private var refreshedSenderAccounts: [String]?
     private let senderLoading = NSTextField(labelWithString: localized("Загружаем адреса…", "Loading addresses…"))
     private let senderProgress = NSProgressIndicator()
     private let recipientFeedback = NSTextField(labelWithString: "")
@@ -716,7 +777,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     private static let contentGap: CGFloat = 28
     enum Layout {
         // Reserve only the visible rows above the donation divider.
-        static let donationFooterHeight: CGFloat = 9 + KindleSettingsWindow.contentGap + 40 + AppearanceRows.spacing
+        static let optionSpacing: CGFloat = 36
+        static let donationFooterHeight: CGFloat = optionSpacing + 9 + KindleSettingsWindow.contentGap + 40 + AppearanceRows.spacing
         // Preserve the localized title-to-link spacing. English sits 2 pt lower
         // inside its text block, so reserve 2 pt less above it.
         static var inset: CGFloat { AppLanguage.current == .english ? 2 : 0 }
@@ -724,17 +786,44 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         static var headerHeight: CGFloat { fullHeaderHeight - inset }
         // The visible top of the Kindle label sits 4 pt below the form's top edge.
         static let formGap = KindleSettingsWindow.contentGap - 4
+        static let footerHeight = DonationFooter.height
+        static let actionY: CGFloat = 28
         static let formFrame = NSRect(x: 28, y: DonationFooter.height - 3, width: AddressMenu.fieldWidth, height: 161)
         static let headerY = formFrame.maxY + formGap
         static var bounds: NSRect { NSRect(x: 0, y: 0, width: 488, height: headerY + headerHeight + donationFooterHeight) }
+    }
+    private weak var provider: ProviderPanel?
+    private let googleClient: GmailClient?
+    var connectedGmailAccounts: () -> [String] = { GmailAccounts.connected }
+    private let senderIcon = NSImageView()
+    var loadAuthorizedAccounts: (() async throws -> [String])?
+
+    private func refreshProviderIcon() {
+        guard googleClient != nil else { return }
+        senderIcon.image = senderProvider.icon
+        senderIcon.toolTip = senderProvider.name
+        senderIcon.setAccessibilityLabel(senderProvider.name)
+        senderIcon.isHidden = sender.stringValue.isEmpty || sender.isHidden
     }
     private let closeMailRow = NSView()
     private var senderControls: [NSView] = []
     private weak var appearanceRows: AppearanceRows?
     private let closeMail = NSButton()
+    private let soundRow = NSView()
+    private let sound = NSButton()
+    var onSaveSound: ((Bool) -> Void)?
+
+    func configureSenderOption(google: Bool) {
+        for (toggle, enabled) in [(sound, google), (closeMail, !google)] {
+            toggle.isEnabled = enabled
+            toggle.alphaValue = enabled ? 1 : 0.48
+        }
+        help.close()
+    }
     private let help = NSPopover()
     private var readers: KindleReaders
     private var savedSenderAddress: String
+    private(set) var senderProvider: SenderProvider
     private var accountTask: Task<Void, Never>?
     var onClose: (() -> Void)?
     var onReadyForUpdates: (() -> Void)?
@@ -743,18 +832,26 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     var onLanguageChange: ((AppLanguage) -> Void)?
     var onThemeChange: ((KindleTheme) -> Void)?
     var onSaveReaders: ((KindleReaders) throws -> Void)?
-    var onSaveSender: ((String) -> Void)?
+    var onSaveSender: ((String, SenderProvider) -> Void)?
     var onSaveCloseMail: ((Bool) -> Void)?
     var loadAccounts: (() async throws -> [String])?
     var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    var bringMailForward: (() -> Void)?
 
-    init(readers: KindleReaders, senderAddress: String, closesMail: Bool,
+    init(readers: KindleReaders, senderAddress: String, closesMail: Bool, playsSound: Bool = true,
          replacing previous: KindleSettingsWindow? = nil,
+         initialProvider: SenderProvider? = nil,
+         googleClient: GmailClient? = GmailClient.installed,
          donationImage: NSImage? = Bundle.main.url(forResource: "DonationQR", withExtension: "png")
              .flatMap { NSImage(contentsOf: $0) }) {
+        self.googleClient = googleClient
         self.donationImage = donationImage
         self.readers = readers
         self.savedSenderAddress = senderAddress
+        if let previous, previous.savedSenderAddress == senderAddress {
+            self.savedSenderUnavailable = previous.savedSenderUnavailable
+        }
+        self.senderProvider = previous?.senderProvider ?? initialProvider ?? SenderProvider.selected(for:senderAddress)
         let donationFooterHeight = Layout.donationFooterHeight
         let inset = Layout.inset
         let headerHeight = Layout.headerHeight
@@ -766,8 +863,10 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let replacingSetup = existing != nil && previous?.setupScreen != nil
         if let previous {
             previous.updateTask?.cancel()
+            previous.stopFinderMonitor()
             updateDeadline = previous.updateDeadline
             previous.setupTask?.cancel()
+            previous.provider?.stop()
             previous.refreshTimeout?.cancel()
             previous.accountTask?.cancel()
             previous.help.close()
@@ -823,6 +922,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             guard let control = view as? NSControl else { return nil }
             return control.frame.minX + control.intrinsicContentSize.width
         }.max() ?? 0
+        let privacy = makePrivacyLink()
+        header.placePrivacyLink(privacy, in: content, rightEdge: formFrame.maxX, centerY: guide.frame.midY)
         let fields = AddressForm(frame: formFrame)
         fields.autoresizingMask = .width
         fields.identifier = NSUserInterfaceItemIdentifier("AddressForm")
@@ -833,9 +934,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let chooseReader = addAddressPicker(for: recipient, label: localized("Выбрать адрес Kindle", "Choose a Kindle address"), action: #selector(chooseKindleAddress), in: fields)
         recipientPicker = chooseReader
         let senderLabel = addField(sender, outline: senderOutline, label: localized("Адрес отправителя", "Sender address"),
-                                   placeholder: localized("Выбери адрес из Почты", "Choose an address from Mail"), value: senderAddress, y: 40, in: fields)
+                                   placeholder: localized("Выбери адрес отправителя", "Choose a sender address"), value: senderAddress, y: 40, in: fields)
         let senderInfo = addHelpButton(after: senderLabel, label: localized("Как настроить адрес отправителя", "How to set up your sender address"), explanation: Self.senderHelp, in: fields)
-        let chooseSender = addAddressPicker(for: sender, label: localized("Выбрать адрес из Почты", "Choose an address from Mail"), action: #selector(chooseAccount(_:)), in: fields)
+        let chooseSender = addAddressPicker(for: sender, label: localized("Выбрать адрес отправителя", "Choose a sender address"), action: #selector(chooseAccount(_:)), in: fields)
         fields.pickerAt = { [weak self, weak chooseSender, weak chooseReader] point in
             guard let self else { return nil }
             if self.senderOutline.frame.contains(point), !self.sender.isHidden { return chooseSender }
@@ -873,6 +974,13 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         senderProgress.isHidden = true
         fields.addSubview(senderProgress)
         recipient.delegate = self
+        if googleClient != nil {
+            senderIcon.frame = NSRect(x:sender.frame.minX,y:sender.frame.midY-9,width:18,height:18)
+            sender.frame.origin.x += 23
+            sender.frame.size.width -= 23
+            fields.addSubview(senderIcon)
+            refreshProviderIcon()
+        }
         sender.isEditable = false
         sender.isSelectable = false
         let feedbackHeight: CGFloat = 15
@@ -889,38 +997,47 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
         senderControls = [senderOutline, sender, senderInfo, senderLabel, senderFeedback, chooseSender,
                           senderProgress, senderLoading]
-        closeMailRow.frame = NSRect(x: fields.frame.minX, y: 0, width: fields.frame.width, height: 29)
-        closeMailRow.autoresizingMask = .width
-        closeMailRow.identifier = NSUserInterfaceItemIdentifier("CloseMailRow")
-        content.addSubview(closeMailRow)
-        closeMail.frame = NSRect(x: 0, y: 0, width: 43, height: 29)
-        closeMail.setButtonType(.pushOnPushOff)
-        closeMail.isBordered = false
-        closeMail.imagePosition = .imageOnly
-        closeMail.image = Self.switchImage(isOn: false)
-        closeMail.alternateImage = Self.switchImage(isOn: true)
-        if let cell = closeMail.cell as? NSButtonCell {
-            cell.showsStateBy = .contentsCellMask
+        if googleClient != nil { senderControls.append(senderIcon) }
+        func option(_ row:NSView, _ toggle:NSButton, _ id:String, _ title:String, _ initial:Bool,
+                    _ hint:String, _ explanation:String) -> NSButton {
+            row.frame = NSRect(x:fields.frame.minX,y:0,width:fields.frame.width,height:29)
+            row.autoresizingMask = .width
+            row.identifier = NSUserInterfaceItemIdentifier(id)
+            content.addSubview(row)
+            toggle.frame = NSRect(x:0,y:0,width:43,height:29)
+            toggle.setButtonType(.pushOnPushOff)
+            toggle.isBordered = false
+            toggle.imagePosition = .imageOnly
+            toggle.image = Self.switchImage(isOn:false)
+            toggle.alternateImage = Self.switchImage(isOn:true)
+            if let cell = toggle.cell as? NSButtonCell {
+                cell.showsStateBy = .contentsCellMask
+            }
+            toggle.setAccessibilityRole(.checkBox)
+            toggle.setAccessibilityLabel(title)
+            toggle.target = self
+            toggle.action = #selector(optionChanged(_:))
+            toggle.state = initial ? .on : .off
+            row.addSubview(toggle)
+            let label = NSTextField(labelWithString:title)
+            label.font = .systemFont(ofSize:14)
+            label.sizeToFit()
+            label.frame.origin = NSPoint(x:52,y:6)
+            row.addSubview(label)
+            return addHelpButton(after:label,label:hint,explanation:explanation,in:row)
         }
-        closeMail.setAccessibilityRole(.checkBox)
-        closeMail.setAccessibilityLabel(Self.closeMailTitle)
-        closeMail.target = self
-        closeMail.action = #selector(closeMailChanged)
-        closeMail.state = closesMail ? .on : .off
-        closeMailRow.addSubview(closeMail)
-        let closeMailLabel = NSTextField(labelWithString: Self.closeMailTitle)
-        closeMailLabel.font = .systemFont(ofSize: 14)
-        closeMailLabel.sizeToFit()
-        closeMailLabel.frame.origin = NSPoint(x: 52, y: 6)
-        closeMailRow.addSubview(closeMailLabel)
-
-        let info = addHelpButton(after: closeMailLabel, label: localized("Как работает автозакрытие Почты", "How quitting Mail works"),
-                                 explanation: Self.closeMailHelp, in: closeMailRow)
+        let info = option(closeMailRow,closeMail,"CloseMailRow",Self.closeMailTitle,closesMail,
+                          localized("Как работает автозакрытие Почты","How quitting Mail works"),Self.closeMailHelp)
+        let soundInfo = option(soundRow,sound,"SoundRow",localized("Звук отправки Drop2Read","Drop2Read sending sound"),playsSound,
+            localized("Когда звучит сигнал","When the sound plays"),
+            localized("При отправке через Gmail короткий сигнал подскажет, что книги уже в пути.",
+                      "When you send books through Gmail, a short sound lets you know they’re on their way."))
 
         for view in content.subviews {
             view.frame.origin.y += donationFooterHeight
         }
         closeMailRow.addSubview(saved)
+        configureSenderOption(google: selectedGmail)
         positionCloseMailRow()
         let appearanceButtons = addAppearanceRows(to: content)
         let donationLinks = addDonationFooter(to: content, image: donationImage)
@@ -933,11 +1050,14 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         chooseSender.nextKeyView = closeMail
         closeMail.nextKeyView = info
         let controls = appearanceButtons + donationLinks
-        info.nextKeyView = controls.first ?? guide
+        info.nextKeyView = sound
+        sound.nextKeyView = soundInfo
+        soundInfo.nextKeyView = controls.first ?? guide
         for (current, next) in zip(controls, Array(controls.dropFirst()) + [guide]) {
             current.nextKeyView = next
         }
-        guide.nextKeyView = recipient
+        guide.nextKeyView = privacy
+        privacy.nextKeyView = recipient
         window.onContentClick = { [weak self] location in self?.saveKindleDraft(at: location) }
         window.onFocusChange = { [weak self] in
             self?.updateFieldOutlines()
@@ -1030,8 +1150,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     func windowWillClose(_ notification: Notification) {
+        provider?.stop()
         updateTask?.cancel()
-        finderMonitor?.cancel()
+        stopFinderMonitor()
         window?.makeFirstResponder(nil)
         setupTask?.cancel()
         refreshTimeout?.cancel()
@@ -1047,6 +1168,20 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     var finderRunning: () -> Bool = { false }
     private var finderMonitor: Task<Void, Never>?
     private var finderMissingSince: ContinuousClock.Instant?
+    // Keep the dismissed dialog until the next startup attempt so polling cannot reopen it.
+    private var finderAlert: FinderExtensionOverlay?
+
+    private func resetFinderAlert() {
+        finderMissingSince = nil
+        finderAlert?.dismiss()
+        finderAlert = nil
+    }
+
+    private func stopFinderMonitor() {
+        finderMonitor?.cancel()
+        finderMonitor = nil
+        resetFinderAlert()
+    }
 
     static func matchesFinder(_ executable: URL?, in app: URL) -> Bool {
         guard let executable, executable.isFileURL else { return false }
@@ -1058,7 +1193,16 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     private(set) var isReplayingSetup = false
     private var normalContent: NSView?
     private var setupTask: Task<Void, Never>?
+    var authorizeSetupGmail: (GoogleLogin, GmailClient) async throws -> String = { login, client in
+        let address = try await login.connect(client)
+        try Task.checkCancellation()
+        GmailAccounts.connected = GmailAccounts.merged([address], GmailAccounts.connected)
+        return address
+    }
     private var navigation: [SetupPage] = []
+    // The address and provider already live in settings. Only a known connection failure
+    // should prevent the wizard from reusing a saved choice.
+    private var savedSenderUnavailable = false
     private var lastSetupAccounts: [String] = []
     private weak var activeSenderMenu: AddressMenu?
     private var setupAccountsBeforeMail: Set<String>?
@@ -1072,10 +1216,16 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     }
     private var refreshTimeout: Task<Void, Never>?
     var mailRefreshLimit: Duration = .seconds(10)
+    var mailHelpDelay: Duration = .seconds(10)
+    var mailSearchLimit: Duration = .seconds(60)
     var mailRefreshInterval: Duration = .seconds(1)
 
     func beginSetup(_ progress: SetupProgress, replacing previous: KindleSettingsWindow? = nil, showCompletion: Bool = false, reviewAmazon: Bool = false, reviewFinder: Bool = false) {
         setupProgress = progress
+        if let recovery = previous?.senderRecovery, waiting != nil {
+            recoverSender(recovery)
+            return
+        }
         isReplayingSetup = previous?.isReplayingSetup ?? false
         if (reviewAmazon || reviewFinder) && previous == nil && progress.finished,
            let reader = readers.destination(for: nil), !savedSenderAddress.isEmpty,
@@ -1112,6 +1262,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
     private func present(_ page: SetupPage, draft: String? = nil) {
         guard let window else { return }
+        provider?.stop()
         setupTask?.cancel()
         refreshTimeout?.cancel()
         refreshTimeout = nil
@@ -1131,15 +1282,16 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             finishSetup()
             return
         }
+        let privacy = makePrivacyLink()
         let screen = SetupScreen(page: page, address: draft ?? readers.defaultReader?.address ?? "",
-                                 sender: savedSenderAddress)
+                                 sender: savedSenderAddress, privacyLink: privacy)
+        let support = page == .ready ? addDonationFooter(to: screen, image: donationImage) : []
         if page == .ready {
-            let links = addDonationFooter(to: screen, image: donationImage)
+            let links = support + [privacy]
             screen.primary.nextKeyView = links.first
             for (current, next) in zip(links, links.dropFirst()) { current.nextKeyView = next }
         }
-        finderMonitor?.cancel()
-        finderMissingSince = nil
+        stopFinderMonitor()
         setupScreen = screen
         if (!isReplayingSetup || page == .ready) && !(page == .ready && setupProgress?.finished == true) { setupProgress?.save(page) }
         if page == .finder {
@@ -1186,6 +1338,12 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             }
         }
         replaceSetupContent(screen, in: window)
+        if page == .sender, googleClient != nil {
+            if !savedSenderAddress.isEmpty && !savedSenderUnavailable {
+                screen.picker?.select(savedSenderAddress)
+            }
+            showSetupProviders()
+        }
         if page == .ready { prepareUpdates(afterCompletion: firstCompletion) }
         window.initialFirstResponder = page == .kindle && screen.address.stringValue.isEmpty ? screen.address : nil
         window.makeFirstResponder(window.initialFirstResponder)
@@ -1250,7 +1408,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         guard let content = normalContent, let window else { return }
         replaceSetupContent(content, in: window)
         normalContent = nil
-        finderMonitor?.cancel()
+        stopFinderMonitor()
         setupScreen = nil
         isReplayingSetup = false
         navigation.removeAll()
@@ -1299,22 +1457,27 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
-    func setupSender(_ address: String) {
+    private func showSetupProviders() {
+        providerChoice(setup:true) { [weak self] in self?.loadSetupAccounts(selecting:true) }
+    }
+
+    func setupSender(_ address: String, via provider: SenderProvider = .mail) {
         guard let screen = setupScreen, screen.page == .sender, !address.isEmpty else { return }
         waitingForNewSender = false
         setupAccountsBeforeMail = nil
-        selectSenderFromMail(address)
+        selectSender(address,via:provider)
         screen.hideAccountHint()
         screen.picker?.select(address)
         screen.primary.title = localized("Продолжить", "Continue")
         screen.primary.isEnabled = true
         screen.message.stringValue = ""
+        if googleClient != nil { showSetupProviders() }
     }
 
     private func continueWithSender(_ address: String) {
-        guard setupScreen?.page == .sender, let reader = readers.destination(for: nil),
+        guard let page = setupScreen?.page, page == .sender, let reader = readers.destination(for: nil),
               let progress = setupProgress, !address.isEmpty else { return }
-        navigation.append(.sender)
+        navigation.append(page)
         let pair = SetupChecks.pair(sender: address, recipient: reader.address)
         if isReplayingSetup || !progress.approved(pair) { present(.amazon) }
         else { present(.finder) }
@@ -1326,8 +1489,19 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
     private func openAccountSetup() -> Bool? {
         guard explainMailSetup?() != false else { return nil }
-        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: MailAutomation.bundleID) ?? URL(fileURLWithPath: "/System/Applications/Mail.app")
-        return openExternalURL(url)
+        return openMailForSetup()
+    }
+
+    private func openMailForSetup() -> Bool {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: MailAutomation.bundleID)
+            ?? URL(fileURLWithPath: "/System/Applications/Mail.app")
+        // Reopen the main window even if the user closed the last Mail window.
+        guard openExternalURL(url) else { return false }
+        // Wait for NSMenu tracking to end before handing over keyboard focus.
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            self?.bringMailForward?()
+        }
+        return true
     }
 
     private func openSetupMail(accounts: [String]) {
@@ -1472,6 +1646,12 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     func pause(_ entry: SendQueue.Entry, needsSender: Bool = false, permissionDenied: Bool = false) {
         guard waiting == nil else { return }
         waiting = entry
+        if needsSender || permissionDenied { savedSenderUnavailable = true }
+        if needsSender && !permissionDenied && setupScreen == nil && !hasKindleAddressDraft &&
+            readers.destination(for: entry.selection.readerID) != nil {
+            recoverSender(.warning)
+            return
+        }
         if setupScreen?.page == .ready { finishSetup(); return }
         if let screen = setupScreen {
             screen.message.textColor = .secondaryLabelColor
@@ -1489,6 +1669,33 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
+    private enum SenderRecovery { case warning, choosing }
+    private var senderRecovery: SenderRecovery?
+
+    private func recoverSender(_ step: SenderRecovery) {
+        guard let content = window?.contentView, waiting != nil else { return }
+        senderRecovery = step
+        if step == .choosing {
+            providerChoice(setup:false)
+            return
+        }
+        if let provider, provider.superview != nil {
+            provider.stop()
+            provider.goBack?()
+        }
+        help.close()
+        let alert = MissingSenderOverlay(bounds:content.bounds, sender:savedSenderAddress)
+        alert.onRetry = { [weak self] in self?.recoverSender(.choosing) }
+        alert.onCancel = { [weak self] in self?.cancelSenderRecovery() }
+        alert.present(in:content)
+    }
+
+    private func cancelSenderRecovery() {
+        senderRecovery = nil
+        waiting = nil
+        prepareUpdates()
+    }
+
     private func requestKindleAddress() {
         recipientFeedback.textColor = .secondaryLabelColor
         recipientFeedback.stringValue = localized("Введи адрес Kindle, чтобы продолжить отправку.",
@@ -1498,10 +1705,11 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     private func reviewSelection() {
-        guard let entry = waiting, setupScreen == nil, !hasKindleAddressDraft,
-              !confirming, let reader = readers.destination(for: nil), !savedSenderAddress.isEmpty,
+        guard let entry = waiting, setupScreen == nil, senderRecovery == nil, !hasKindleAddressDraft,
+              !confirming, let reader = readers.destination(for: entry.selection.readerID), !savedSenderAddress.isEmpty,
               let confirmResume else { return }
         let from = savedSenderAddress
+        let fromProvider = senderProvider
         let count = entry.selection.urls.count
         let alert = NSAlert()
         alert.messageText = localized("Продолжить отправку?", "Continue sending?")
@@ -1517,7 +1725,9 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             self.waiting = nil
             // A pending Finder send skips the final setup screen.
             self.prepareUpdates(afterCompletion: true)
-            guard accepted, self.savedSenderAddress == from, self.matchesSavedReader(reader) else { return }
+            guard accepted, self.savedSenderAddress == from, self.senderProvider == fromProvider,
+                  !self.hasKindleAddressDraft, self.readers.destination(for: entry.selection.readerID) == reader,
+                  entry.selection.readerID != nil || self.matchesSavedReader(reader) else { return }
             self.onResume?(entry.selection, reader, from)
         }
     }
@@ -1527,19 +1737,33 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let enabled = finderEnabled()
         let running = enabled && finderRunning()
         screen.primary.isEnabled = running
-        if enabled && !running {
-            finderMissingSince = finderMissingSince ?? now
-        } else {
-            finderMissingSince = nil
+        guard enabled && !running else {
+            resetFinderAlert()
+            return
         }
-        let delayed = finderMissingSince.map { now >= $0 + .seconds(3) } ?? false
-        let hint = delayed ? localized("Перезапусти Finder и вернись сюда.", "Relaunch Finder and return here.") : ""
-        if screen.message.stringValue != hint { screen.message.stringValue = hint }
+        guard let since = finderMissingSince else {
+            finderMissingSince = now
+            return
+        }
+        guard finderAlert == nil, now >= since + .seconds(5) else { return }
+        let alert = FinderExtensionOverlay(bounds: screen.bounds)
+        finderAlert = alert
+        alert.onRetry = { [weak screen] in screen?.openFinderSettings?() }
+        alert.present(in: screen)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
         refreshFinderStatus()
         updateFieldOutlines()
+        if let panel = provider, panel.superview != nil,
+           let resume = panel.returnFromMail ?? panel.pendingMailAddition {
+            // Refocusing the window is not a new Add action. An active search
+            // already checks Mail every second and owns the original help delay.
+            guard panel.returnFromMail != nil || panel.mailResultsExpired else { return }
+            panel.returnFromMail = nil
+            resume()
+            return
+        }
         if let screen = setupScreen {
             if screen.page == .sender && (screen.permissionDenied || awaitingAccountSetupReturn) {
                 let afterMail = awaitingAccountSetupReturn
@@ -1651,6 +1875,27 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         onThemeChange?(theme)
     }
 
+    private static let privacyID = NSUserInterfaceItemIdentifier("PrivacyPolicyLink")
+
+    private func makePrivacyLink() -> NSButton {
+        let title = localized("Политика конфиденциальности", "Privacy Policy")
+        let link = PointingHandButton(title: title, target: self, action: #selector(openPrivacyPolicy))
+        link.identifier = Self.privacyID
+        link.isBordered = false
+        link.setAccessibilityRole(.link)
+        link.setAccessibilityLabel(title)
+        link.toolTip = title
+        link.attributedTitle = settingsLink(localized("Конфиденциальность ↗", "Privacy Policy ↗"))
+        link.setFrameSize(NSSize(width: ceil(link.attributedTitle.size().width) + 4, height: 22))
+        return link
+    }
+
+    @objc private func openPrivacyPolicy() {
+        let url = localized("https://escapism-commits.github.io/Drop2Read/privacy/",
+                            "https://escapism-commits.github.io/Drop2Read/en/privacy/")
+        if let page = URL(string: url) { _ = openExternalURL(page) }
+    }
+
     private func addDonationFooter(to content: NSView, image: NSImage?) -> [NSButton] {
         let footer = DonationFooter(frame: NSRect(x: 28, y: 0, width: content.bounds.width - 56, height: DonationFooter.height))
         footer.autoresizingMask = .width
@@ -1743,7 +1988,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         sheet.title = button.title
         sheet.titleVisibility = .hidden
         sheet.titlebarAppearsTransparent = true
-        sheet.backgroundColor = NSColor.white.inDarkMode(NSColor(srgbRed: 0.18, green: 0.18, blue: 0.195, alpha: 1))
+        sheet.backgroundColor = NSColor.white.inDarkMode(.graphitePanel)
         sheet.hidesOnDeactivate = false
         let content = NSView(frame: bounds)
         sheet.contentView = content
@@ -1792,7 +2037,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         extensionSnapshot.imageScaling = .scaleNone
         extensionSnapshot.image = rowImage
         extensionSnapshot.setAccessibilityLabel(localized("Приложение Drop2Read включено в Finder", "Drop2Read is enabled in Finder"))
-        let guide = Self.guideText(extensionHeight: extensionSnapshot.frame.height)
+        let guide = Self.guideText(extensionHeight: extensionSnapshot.frame.height, gmailAvailable: googleClient != nil, width: columnWidth)
         guard let instructions = makeTextView(guide.text, width: columnWidth),
               let layout = instructions.layoutManager, let container = instructions.textContainer else { return }
         let document = GuideDocument()
@@ -1856,6 +2101,19 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             document.addSubview(hintBox)
         }
         document.addSubview(instructions)
+        // Anchor decorative icons to the final text layout, after all heading gaps are applied.
+        for (index, provider) in guide.icons {
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let size: CGFloat = provider == .gmail ? 17 : 21
+            let icon = NSImageView(frame: NSRect(x: Self.stepIndent + 9 - size / 2,
+                                                y: instructions.frame.minY + line.midY - size / 2,
+                                                width: size, height: size))
+            icon.image = provider.icon
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.setAccessibilityElement(false)
+            document.addSubview(icon)
+        }
         for (index, character) in guide.examples.enumerated() {
             let snapshot: NSView
             if index == 2 {
@@ -1941,7 +2199,7 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         ])
         guard let explanation = makeTextView(text, width: width) else { return nil }
         let controller = NSViewController()
-        controller.view = NSView(frame: NSRect(x: 0, y: 0, width: width + 32, height: explanation.frame.height + 32))
+        controller.view = HelpBackground(frame: NSRect(x: 0, y: 0, width: width + 32, height: explanation.frame.height + 32))
         explanation.setFrameOrigin(NSPoint(x: 16, y: 16))
         controller.view.addSubview(explanation)
         return controller
@@ -1950,13 +2208,13 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     private static func switchImage(isOn: Bool) -> NSImage {
         NSImage(size: NSSize(width: 38, height: 22), flipped: false) { bounds in
             let track = isOn ? KindleTheme.current.swatch : NSColor(srgbRed: 0.84, green: 0.84, blue: 0.86, alpha: 1)
-            track.setFill()
+            track.inDarkMode(NSColor(white: isOn ? 0.8 : 0.29, alpha: 1)).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
             let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10.5, yRadius: 10.5)
             KindleTheme.current.controlOutline.setStroke()
             outline.lineWidth = 1
             outline.stroke()
-            NSColor.white.setFill()
+            NSColor.white.inDarkMode(isOn ? .graphitePanel : .white).setFill()
             NSBezierPath(ovalIn: NSRect(x: isOn ? 18 : 2, y: 2, width: 18, height: 18)).fill()
             return true
         }
@@ -2002,9 +2260,11 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         saveKindleInput()
     }
 
-    @objc private func closeMailChanged() {
-        showSaved(in: closeMailRow, y: closeMailRow.bounds.midY)
-        onSaveCloseMail?(closeMail.state == .on)
+    @objc private func optionChanged(_ toggle:NSButton) {
+        guard toggle.isEnabled, let row = toggle.superview else { return }
+        showSaved(in:row,y:row.bounds.midY)
+        if toggle === sound { onSaveSound?(toggle.state == .on) }
+        else { onSaveCloseMail?(toggle.state == .on) }
     }
 
     private func saveKindleDraft(at location: NSPoint) {
@@ -2157,37 +2417,39 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         }
     }
 
+    private var selectedGmail: Bool {
+        senderProvider == .gmail
+    }
+
     @objc private func chooseAccount(_ button: NSButton) {
         window?.makeFirstResponder(nil)
-        if let menu = takeRefreshedSenderMenu() {
-            showAddressMenu(menu, below: senderOutline)
-            return
-        }
-        fetchAccounts(from: button) { [weak self] result in
+        refreshSenderMenu(from:button) { [weak self] menu in
             guard let self else { return }
-            let accounts = (try? result.get()) ?? []
-            if case .success = result {
-                self.refreshSenderConnection(from: accounts)
-            }
-            if case .failure(let error) = result, (error as? MailAutomation.Failure)?.code == -1743 { return }
-            self.showAddressMenu(self.senderAddressMenu(accounts: accounts), below: self.senderOutline)
+            self.showAddressMenu(menu, below:self.senderOutline)
         }
     }
 
-    func senderAddressMenu(accounts: [String]) -> AddressMenu {
-        AddressMenu(addresses: accounts, currentAddress: sender.stringValue,
-                    addTitle: AddressMenu.addSenderTitle, add: { [weak self] in
-            self?.openMailAccountSettings(from: accounts)
+    func refreshSenderMenu(from button:NSButton, show:@escaping (AddressMenu)->Void) {
+        fetchAccounts(from:button, silent:true) { [weak self] result in
+            guard let self else { return }
+            if case .success(let accounts) = result { self.refreshSenderConnection(from:accounts) }
+            show(self.senderAddressMenu(accounts:(try? result.get()) ?? []))
+        }
+    }
+
+    func senderAddressMenu(accounts: [String], newMail: Set<String> = []) -> AddressMenu {
+        let cachedMail = GmailAccounts.merged([],accounts)
+        let gmail = GmailAccounts.merged([],connectedGmailAccounts())
+        return AddressMenu(addresses:cachedMail, currentAddress:sender.stringValue, newAddresses:newMail,
+                    addTitle: AddressMenu.addSenderTitle, gmailAddresses:googleClient == nil && gmail.isEmpty ? nil : gmail,
+                    currentProvider:senderProvider, selectGmail:{ [weak self] in self?.selectSender($0,via:.gmail) },
+                    add: { [weak self] in
+            self?.providerChoice(setup:false) { [weak self] in
+                self?.openMailAccountSettings(from:accounts)
+            }
         }, select: { [weak self] address in
             self?.selectSenderFromMail(address)
         })
-    }
-
-    func takeRefreshedSenderMenu() -> AddressMenu? {
-        guard let accounts = refreshedSenderAccounts else { return nil }
-        refreshedSenderAccounts = nil
-        refreshSenderConnection(from: accounts)
-        return senderAddressMenu(accounts: accounts)
     }
 
     private func refreshAccountsAfterSettings() {
@@ -2198,7 +2460,6 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             self.refreshSenderConnection(from: accounts)
             let current = Set(accounts.map { $0.lowercased() })
             if !current.subtracting(previous).isEmpty {
-                self.refreshedSenderAccounts = accounts
                 self.showSenderFeedback(localized("Адреса обновлены. Нажми на поле и выбери отправителя.", "Addresses updated. Click the field to choose a sender."), neutral: true)
             } else if self.senderFeedback.stringValue.isEmpty {
                 self.showSenderFeedback(localized("Нет нового адреса? В «Почте» выбери «Добавить учётную запись».", "Missing address? In Mail, choose Mail → Add Account."), neutral: true)
@@ -2210,7 +2471,6 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         window?.initialFirstResponder = nil
         window?.makeFirstResponder(nil)
         guard let opened = openAccountSetup() else { return }
-        refreshedSenderAccounts = nil
         accountsBeforeSettings = Set(accounts.map { $0.lowercased() })
         if !opened {
             accountsBeforeSettings = nil
@@ -2219,9 +2479,18 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
     }
 
     func selectSenderFromMail(_ address: String) {
+        selectSender(address,via:.mail)
+    }
+
+    private func selectSender(_ address:String, via provider:SenderProvider) {
+        let changed = address != savedSenderAddress || provider != senderProvider
+        senderProvider = provider
+        savedSenderUnavailable = false
+        configureSenderOption(google:selectedGmail)
         sender.stringValue = address
-        if address != savedSenderAddress {
-            onSaveSender?(address)
+        refreshProviderIcon()
+        if changed {
+            onSaveSender?(address,provider)
             savedSenderAddress = address
             if let form = sender.superview { showSaved(in: form, y: senderOutline.frame.maxY + 17) }
         }
@@ -2234,7 +2503,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
 
     func refreshSenderConnection(from accounts: [String]) {
         let address = savedSenderAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        let unavailableSender = !address.isEmpty && !accounts.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame })
+        let unavailableSender = !selectedGmail && !address.isEmpty && !accounts.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame })
+        savedSenderUnavailable = unavailableSender
         if !unavailableSender {
             showSenderFeedback("", neutral: true)
         } else {
@@ -2250,8 +2520,8 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         menu.popUp(positioning: nil, at: NSPoint(x: outline.frame.minX, y: outline.frame.minY - 2), in: container)
     }
 
-    private func fetchAccounts(from button: NSButton, completion: @escaping (Result<[String], Error>) -> Void) {
-        guard let loadAccounts, accountTask == nil else { return }
+    private func fetchAccounts(from button: NSButton, silent:Bool = false, completion: @escaping (Result<[String], Error>) -> Void) {
+        guard let loadAccounts = silent ? (loadAuthorizedAccounts ?? self.loadAccounts) : self.loadAccounts, accountTask == nil else { return }
         showSenderFeedback("", neutral: true)
         setSenderLoading(true, picker: button)
         button.isEnabled = false
@@ -2268,7 +2538,10 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
             self.accountTask = nil
             guard !Task.isCancelled else { return }
             if case .failure(let error) = result {
-                if (error as? MailAutomation.Failure)?.code == -1743 {
+                if silent && (error as? MailAutomation.Failure)?.code == -1743 {
+                    completion(result)
+                    return
+                } else if (error as? MailAutomation.Failure)?.code == -1743 {
                     self.showSenderFeedback(localized("Разреши управление Почтой в настройках «Автоматизация».", "Allow access to Mail in Automation settings."))
                 } else {
                     self.showSenderFeedback(localized("Не удалось подключиться к Почте.", "Couldn’t connect to Mail."))
@@ -2296,13 +2569,15 @@ final class KindleSettingsWindow: NSWindowController, NSWindowDelegate, NSTextFi
         let bottom = senderOutline.convert(senderOutline.bounds, to: content).minY
         let gap: CGFloat = senderFeedback.stringValue.isEmpty ? 16 : 21
         closeMailRow.frame.origin.y = bottom - gap - closeMailRow.frame.height
+        soundRow.frame.origin.y = closeMailRow.frame.minY - Layout.optionSpacing
         if let rows = appearanceRows {
-            rows.frame.origin.y = min(DonationFooter.height + 24, closeMailRow.frame.minY - rows.frame.height - 15)
+            rows.frame.origin.y = min(DonationFooter.height + 24, soundRow.frame.minY - rows.frame.height - 15)
         }
     }
 
     private func setSenderLoading(_ loading: Bool, picker: NSButton) {
         sender.isHidden = loading
+        refreshProviderIcon()
         picker.isHidden = loading
         senderLoading.isHidden = !loading
         senderProgress.isHidden = !loading
@@ -2428,4 +2703,997 @@ enum SettingsFailure {
     static var title: String { localized("Что-то пошло не так", "Something went wrong") }
     static var details: String { localized("Попробуй ещё раз.", "Try again.") }
     static var inlineMessage: String { "\(title). \(details)" }
+}
+
+private final class HelpBackground: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.inDarkMode(.graphitePanel).setFill()
+        bounds.fill()
+    }
+}
+
+// CALayer stores a resolved CGColor. Re-resolve when an open window changes appearance.
+private final class AdaptivePanel: NSView {
+    var fill: NSColor? { didSet { updateFill() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateFill()
+    }
+
+    private func updateFill() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = fill?.cgColor
+        }
+    }
+}
+
+final class ProviderCard: PointingHandButton {
+    var selectedProvider = false { didSet { setHovered(hovered) } }
+    var connecting = false { didSet { setHovered(hovered) } }
+    private var hovered = false
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func resetCursorRects() {
+        if isEnabled { super.resetCursorRects() }
+    }
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+    override var isEnabled: Bool {
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            setHovered(hovered)
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        setHovered(hovered)
+    }
+
+    func setHovered(_ value: Bool) {
+        hovered = value
+        let active = value && isEnabled
+        layer?.borderWidth = selectedProvider ? 2 : 1
+        if effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
+            let shade: CGFloat = selectedProvider ? (active ? 0.30 : 0.25) : (active || connecting ? 0.22 : 0.17)
+            layer?.backgroundColor = NSColor(white: shade, alpha: 1).cgColor
+            layer?.borderColor = NSColor(white: selectedProvider ? 0.81 : (active ? 0.68 : 0.43), alpha: 1).cgColor
+            return
+        }
+        let accent = KindleTheme.current.accent
+        let tint = selectedProvider ? (active ? 0.23 : 0.17) : (connecting ? 0.18 : (active ? 0.08 : 0))
+        layer?.backgroundColor = tint > 0 ? accent.withAlphaComponent(CGFloat(tint)).cgColor : nil
+        layer?.borderColor = accent.withAlphaComponent(selectedProvider || active ? 0.9 : 0.45).cgColor
+    }
+}
+
+private final class GmailPermissionExample: NSView {
+    override var isFlipped:Bool { true }
+    override func draw(_ dirtyRect:NSRect) {
+        func box(_ rect:NSRect,_ r:CGFloat,_ color:NSColor,_ stroke:NSColor?=nil,_ width:CGFloat=1){
+            let path=NSBezierPath(roundedRect:rect,xRadius:r,yRadius:r)
+            color.setFill();path.fill()
+            if let stroke { stroke.setStroke();path.lineWidth=width;path.stroke() }
+        }
+        let theme = KindleTheme.current
+        box(NSRect(x:0.75,y:36,width:396.5,height:54), 9,
+            theme.background.inDarkMode(NSColor(white: 0.24, alpha: 1)),
+            theme.accent.inDarkMode(NSColor(white: 0.59, alpha: 1)))
+        box(NSRect(x:360.0,y:54,width:18,height:18),3,NSColor(srgbRed:0.08,green:0.37,blue:0.78,alpha:1))
+        let check=NSBezierPath()
+        check.move(to:.init(x:364.0,y:63))
+        check.line(to:.init(x:367.5,y:66.5))
+        check.line(to:.init(x:374.5,y:59))
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        check.lineWidth=2
+        NSColor.white.setStroke()
+        check.stroke()
+        let p=NSBezierPath()
+        p.move(to:.init(x:310.0,y:8))
+        p.curve(to:.init(x:368.0,y:43),controlPoint1:.init(x:339.0,y:3),controlPoint2:.init(x:365.0,y:14))
+        p.move(to:.init(x:359.0,y:36))
+        p.line(to:.init(x:368.0,y:43))
+        p.line(to:.init(x:375.0,y:33))
+        p.lineWidth=2.3
+        p.lineCapStyle = .round
+        p.lineJoinStyle = .round
+        theme.emphasis.setStroke()
+        p.stroke()
+    }
+}
+
+class SetupRecoveryOverlay: NSView {
+    let retry = SetupButton()
+    let cancel = PointingHandButton()
+    let close = PointingHandButton()
+    private let card = AdaptivePanel()
+    private weak var previousFocus: NSResponder?
+    var onRetry: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    init(bounds: NSRect, title: String, message: String, actionTitle: String,
+         example: NSView, verticalOffset: CGFloat = 0, informational: Bool = false) {
+        super.init(frame: bounds)
+        autoresizingMask = [.width, .height]
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilitySubrole(.dialog)
+        setAccessibilityLabel(title)
+        let body = NSTextField(wrappingLabelWithString: message)
+        body.font = .systemFont(ofSize: 14)
+        let height = ceil(body.cell!.cellSize(forBounds: NSRect(x:0,y:0,width:378,height:500)).height)
+        let bodyBottom = example.frame.maxY + 7
+        let total = bodyBottom + height + 58
+        card.frame = NSRect(x:round(bounds.midX-211), y:round(bounds.midY-total/2 + verticalOffset), width:422, height:total)
+        card.autoresizingMask = [.minXMargin,.maxXMargin,.minYMargin,.maxYMargin]
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 16
+        card.fill = NSColor.white.inDarkMode(.graphitePanel)
+        addSubview(card)
+
+        let warning = NSImageView(frame:NSRect(x:21,y:total-44,width:22,height:22))
+        warning.image = NSImage(systemSymbolName:informational ? "info.circle.fill" : "exclamationmark.circle.fill",accessibilityDescription:nil)
+        warning.imageScaling = .scaleProportionallyUpOrDown
+        warning.contentTintColor = informational ? .secondaryLabelColor : .systemRed
+        card.addSubview(warning)
+        let heading = NSTextField(labelWithString:title)
+        heading.font = .systemFont(ofSize:19,weight:.semibold)
+        heading.frame = NSRect(x:49,y:total-46,width:333,height:25)
+        card.addSubview(heading)
+        body.frame = NSRect(x:20,y:bodyBottom,width:378,height:height+1)
+        card.addSubview(body)
+
+        card.addSubview(example)
+
+        close.frame = NSRect(x:380,y:total-47,width:28,height:28)
+        close.image = NSImage(systemSymbolName:"xmark",accessibilityDescription:nil)
+        close.imagePosition = .imageOnly
+        close.contentTintColor = .secondaryLabelColor
+        close.setAccessibilityLabel(localized("Закрыть","Close"))
+        cancel.frame = NSRect(x:20,y:19,width:100,height:34)
+        cancel.alignment = .left
+        cancel.attributedTitle = settingsLink(informational ? localized("Закрыть","Close") : localized("Отмена","Cancel"),underlined:false)
+        retry.frame = NSRect(x:204,y:19,width:196,height:34)
+        retry.title = actionTitle
+        for button in [close,cancel,retry] {
+            button.isBordered = false
+            button.target = self
+            button.action = #selector(finish(_:))
+            card.addSubview(button)
+        }
+    }
+
+    required init?(coder:NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { true }
+    override func draw(_ dirtyRect:NSRect) {
+        NSColor.black.withAlphaComponent(0.27).setFill()
+        bounds.fill()
+    }
+    func present(in content:NSView) {
+        previousFocus = content.window?.firstResponder
+        content.addSubview(self,positioned:.above,relativeTo:nil)
+        window?.makeFirstResponder(self)
+    }
+    override func keyDown(with event:NSEvent) {
+        switch event.keyCode {
+        case 53: finish(cancel)
+        case 36,76: finish(retry)
+        case 48: window?.makeFirstResponder(retry)
+        default: super.keyDown(with:event)
+        }
+    }
+    override func cancelOperation(_ sender: Any?) { finish(cancel) }
+    func dismiss() {
+        guard superview != nil else { return }
+        window?.makeFirstResponder(previousFocus)
+        removeFromSuperview()
+    }
+
+    @objc private func finish(_ sender:NSButton) {
+        guard superview != nil else { return }
+        dismiss()
+        if sender === retry { onRetry?() } else { onCancel?() }
+    }
+}
+
+final class MissingSenderOverlay: SetupRecoveryOverlay {
+    init(bounds: NSRect, sender: String) {
+        let address = NSTextField(labelWithString:sender)
+        address.frame = NSRect(x:20, y:70, width:378, height:20)
+        address.font = .systemFont(ofSize:14, weight:.medium)
+        address.lineBreakMode = .byTruncatingMiddle
+        address.toolTip = sender
+        super.init(bounds:bounds,
+                   title:localized("Адрес отправителя недоступен", "Sender address unavailable"),
+                   message:localized("«Почта» не нашла этот адрес. Выбери другого отправителя, чтобы продолжить отправку.",
+                                     "Mail couldn’t find this address. Choose another sender to continue sending."),
+                   actionTitle:localized("Выбрать отправителя", "Choose sender"), example:address)
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
+final class GmailPermissionOverlay: SetupRecoveryOverlay {
+    static var permissionTitle: String {
+        localized("Отправка электронных писем от вашего имени", "Send email on your behalf")
+    }
+
+    init?(error: Error, bounds: NSRect) {
+        guard case GmailError.missingSendPermission = error else { return nil }
+        let example = GmailPermissionExample(frame:NSRect(x:12,y:63,width:398,height:92))
+        example.identifier = NSUserInterfaceItemIdentifier("GmailPermissionExample")
+        let permission = NSTextField(labelWithString: Self.permissionTitle)
+        permission.font = .systemFont(ofSize:14)
+        permission.textColor = .labelColor
+        permission.frame = NSRect(x:14,y:54,width:340,height:20)
+        example.addSubview(permission)
+        super.init(bounds: bounds,
+                   title: localized("Разрешение не получено", "Permission not granted"),
+                   message: localized(
+                    "При входе в Google нужно разрешить Drop2Read отправку писем от твоего имени. Для этого поставь галочку, как на примере.",
+                    "When you sign in to Google, allow Drop2Read to send email on your behalf. Check the box as shown below."),
+                   actionTitle: localized("Попробовать ещё раз", "Try again"), example: example)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+final class FinderSwitchIllustration: NSView {
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let icon = NSImageView(frame: NSRect(x: 12, y: 42, width: 36, height: 36))
+        icon.image = KindleTheme.current.icon
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        addSubview(icon)
+        let label = NSTextField(labelWithString: "Drop2Read")
+        label.font = .systemFont(ofSize: 14)
+        label.frame = NSRect(x: 55, y: 50, width: 220, height: 20)
+        addSubview(label)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(localized("Переключатель Drop2Read в разделе «Источники файлов»",
+                                        "Drop2Read switch in File Providers"))
+    }
+    required init?(coder: NSCoder) { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let row = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 33.5, width: bounds.width-1, height: 53), xRadius: 9, yRadius: 9)
+        let theme = KindleTheme.current
+        theme.background.inDarkMode(NSColor(white: 0.24, alpha: 1)).setFill()
+        row.fill()
+        theme.accent.inDarkMode(NSColor(white: 0.59, alpha: 1)).setStroke()
+        row.stroke()
+        let x = bounds.width-34
+        NSColor.systemBlue.setFill()
+        NSBezierPath(roundedRect: NSRect(x:x-17,y:50,width:34,height:20),xRadius:10,yRadius:10).fill()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: NSRect(x:x-1,y:52,width:16,height:16)).fill()
+        let arrow = NSBezierPath()
+        arrow.move(to: NSPoint(x: x-58, y: 7))
+        arrow.curve(to: NSPoint(x: x-1, y: 40), controlPoint1: NSPoint(x: x-29, y: 2), controlPoint2: NSPoint(x: x-5, y: 13))
+        arrow.move(to: NSPoint(x: x-10, y: 33))
+        arrow.line(to: NSPoint(x: x-1, y: 40))
+        arrow.line(to: NSPoint(x: x+6, y: 30))
+        arrow.lineCapStyle = .round
+        arrow.lineJoinStyle = .round
+        arrow.lineWidth = 2.3
+        theme.emphasis.setStroke()
+        arrow.stroke()
+    }
+}
+
+final class FinderExtensionOverlay: SetupRecoveryOverlay {
+    init(bounds: NSRect) {
+        let example = FinderSwitchIllustration(frame: NSRect(x: 22, y: 67, width: 378, height: 88))
+        super.init(bounds: bounds,
+                   title: localized("Расширение не запустилось", "Extension didn’t start"),
+                   message: localized(
+                    "В разделе «Источники файлов» выключи\nрасширение Drop2Read и включи его ещё раз.",
+                    "In File Providers, turn the Drop2Read extension\noff and then back on."),
+                   actionTitle: localized("Открыть настройки", "Open Settings"),
+                   example: example, verticalOffset: -18)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+final class MailAddressHelpOverlay: SetupRecoveryOverlay {
+    static var helpTitle: String { localized("Новый адрес не появился?", "New address missing?") }
+    let accountsLink = PointingHandButton()
+    var openAccounts: (() -> Void)?
+
+    init(bounds: NSRect) {
+        let next = NSTextField(wrappingLabelWithString: localized(
+            "2. Если всё включено, возможно, «Почта» ещё синхронизирует данные с почтовым сервисом. Подожди немного и обнови список. Если адрес не появится, перезапусти «Почту».",
+            "2. If Mail is on, it may still be syncing with your email provider. Wait a moment and refresh the list. If the address still doesn’t appear, restart Mail."))
+        next.font = .systemFont(ofSize: 14)
+        let textBounds = NSRect(x: 0, y: 0, width: 378, height: 500)
+        let textHeight = ceil(next.cell!.cellSize(forBounds: textBounds).height) + 1
+        next.frame = NSRect(x: 0, y: 0, width: textBounds.width, height: textHeight)
+        let title = localized("Учётные записи интернета ↗", "Internet Accounts ↗")
+        accountsLink.isBordered = false
+        accountsLink.attributedTitle = settingsLink(title, font: .systemFont(ofSize: 13))
+        accountsLink.setAccessibilityRole(.link)
+        accountsLink.setAccessibilityLabel(title)
+        accountsLink.frame = NSRect(x: 0, y: next.frame.maxY + 11, width: ceil(accountsLink.attributedTitle.size().width) + 6, height: 24)
+        let steps = NSView(frame: NSRect(x: 20, y: 63, width: 380, height: accountsLink.frame.maxY + 2))
+        steps.addSubview(accountsLink)
+        steps.addSubview(next)
+        super.init(bounds: bounds, title: Self.helpTitle,
+                   message: localized("1. Проверь, есть ли нужный аккаунт в настройках Mac и включена ли для него «Почта».",
+                                      "1. In System Settings, check that your account is listed and Mail is turned on for it."),
+                   actionTitle: localized("Обновить список", "Refresh list"), example: steps, informational: true)
+        accountsLink.target = self
+        accountsLink.action = #selector(openInternetAccounts)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func openInternetAccounts() {
+        guard superview != nil else { return }
+        openAccounts?()
+    }
+}
+
+final class ProviderPanel: NSView {
+    let spinner = NSProgressIndicator(frame: NSRect(x:399,y:26,width:16,height:16))
+    let gmailBadge = NSTextField(labelWithString:"")
+    let gmailArrow = NSImageView()
+    private func setBadge(_ badge: NSTextField, title: String, recommendation: Bool = false, error: Bool = false) {
+        guard let pill = badge.superview as? AdaptivePanel else { return }
+        let inset: CGFloat = recommendation ? 7 : 0
+        badge.stringValue = title
+        badge.font = .systemFont(ofSize: recommendation ? 11 : 12, weight: .medium)
+        badge.sizeToFit()
+        pill.frame.size.width = badge.frame.width + 2 * inset
+        let theme = KindleTheme.current
+        pill.fill = recommendation ? theme.accent.withAlphaComponent(0.16)
+            .inDarkMode(theme.lightAccent.withAlphaComponent(0.16)) : nil
+        badge.frame.origin = NSPoint(x: inset, y: round((pill.bounds.height - badge.frame.height) / 2))
+        badge.textColor = error ? .systemRed : KindleTheme.current.emphasis
+    }
+
+    static func loginErrorText(_ error: Error) -> String {
+        let message: String
+        switch error {
+        case GmailError.missingSendPermission:
+            message = localized("Нет разрешения на отправку писем.", "Permission to send email is missing.")
+        case GmailError.browserTimeout:
+            message = localized("Время ожидания истекло. Попробуй ещё раз.", "Sign-in timed out. Try again.")
+        case GmailError.storage:
+            message = localized("Проверь связку ключей и попробуй снова.", "Check Keychain and try again.")
+        default:
+            message = localized("Не удалось подключить Gmail. Нажми ещё раз.", "Couldn’t connect Gmail. Click to try again.")
+        }
+        return message
+    }
+
+    weak var permissionOverlay: GmailPermissionOverlay?
+    var retryLogin: (() -> Void)?
+    var returnFromMail: (() -> Void)?
+    // An early return can precede Mail's account setup. Keep the original snapshot
+    // across the timeout, until a new address appears or the user takes over.
+    var pendingMailAddition: (() -> Void)?
+    var mailResultsExpired: Bool { pendingMailAddition != nil && mailTimeout == nil }
+    var mailMenuReady = false
+    let mailBadge = NSTextField(labelWithString:"")
+    let mailFeedback = NSTextField(labelWithString:"")
+    private let mailArrow = NSImageView()
+    let mailSpinner = NSProgressIndicator(frame:NSRect(x:399,y:26,width:16,height:16))
+
+    private var mailTimeout: Task<Void, Never>?
+    weak var mailHelp: MailAddressHelpOverlay?
+    let mailHelpLink = PointingHandButton()
+    var onMailHelp: (() -> Void)? {
+        didSet {
+            guard let card = mailFeedback.superview else { return }
+            let show = onMailHelp != nil
+            guard (oldValue == nil) != (onMailHelp == nil) else { return }
+            // Grow downwards. Keep the link separate for keyboard and VoiceOver navigation.
+            let extra: CGFloat = show ? 24 : -24
+            var frame = card.frame
+            frame.origin.y -= extra
+            frame.size.height += extra
+            card.frame = frame
+            mailHelpLink.isHidden = !show
+        }
+    }
+
+    @objc private func openMailHelp() {
+        guard mailHelp?.superview == nil, let onMailHelp else { return }
+        onMailHelp()
+    }
+
+    private var mailDetail = ""
+    var searchBaseline: [String]?
+    var liveMailMenu: AddressMenu?
+
+    func stopMailSearch(keepingHelp: Bool = false) {
+        if !keepingHelp { onMailHelp = nil }
+        pendingMailAddition = nil
+        let menu = liveMailMenu
+        liveMailMenu = nil
+        menu?.onClose = nil
+        finishMailSearch()
+        task?.cancel()
+        task = nil
+        menu?.cancelTracking()
+    }
+
+    func restoreMailCard() {
+        mailStatus(mailDetail)
+        guard let card = mailFeedback.superview as? ProviderCard else { return }
+        if card.selectedProvider {
+            let connected = localized("✓ Подключено", "✓ Connected")
+            setBadge(mailBadge, title: connected)
+            mailBadge.superview?.isHidden = false
+            card.setAccessibilityLabel(localized("Другая почта. Подключено. ", "Other email. Connected. ") +
+                                       mailDetail + localized(". Изменить адрес", ". Change address"))
+        } else {
+            mailFeedback.textColor = NSColor.secondaryLabelColor.inDarkMode(NSColor(white: 0.78, alpha: 1))
+            card.setAccessibilityLabel(localized("Другая почта. ", "Other email. ") + mailDetail)
+        }
+    }
+
+    func startMailSearch(_ menu: AddressMenu, until deadline: ContinuousClock.Instant,
+                         helpAt: ContinuousClock.Instant? = nil, offerHelp: (() -> Void)? = nil,
+                         timedOut: @escaping () -> Void) {
+        liveMailMenu = menu
+        menu.onClose = { [weak self, weak menu] in
+            guard let self, self.liveMailMenu === menu else { return }
+            self.liveMailMenu = nil
+            self.stopMailSearch(keepingHelp: true)
+        }
+        mailStatus(localized("Ищем новый адрес…", "Looking for a new address…"), searching: true)
+        mailTimeout = Task { [weak self, weak menu] in
+            if let helpAt, let offerHelp {
+                do { try await ContinuousClock().sleep(until: helpAt) }
+                catch { return }
+                guard !Task.isCancelled, let menu, self?.liveMailMenu === menu else { return }
+                self?.onMailHelp = offerHelp
+            }
+            // Keep the lookup bounded even when Mail is slow to reply.
+            do { try await ContinuousClock().sleep(until: deadline) }
+            catch { return }
+            guard !Task.isCancelled, let self, let menu, self.liveMailMenu === menu else { return }
+            self.task?.cancel()
+            timedOut()
+        }
+    }
+
+    func finishMailSearch() {
+        guard let mailTimeout else { return }
+        mailTimeout.cancel()
+        self.mailTimeout = nil
+        restoreMailCard()
+    }
+
+    private func setMailDetail(_ detail: String) {
+        mailFeedback.stringValue = detail
+        mailFeedback.toolTip = detail
+        let label = [localized("Другая почта", "Other email"), mailBadge.stringValue, detail]
+            .filter { !$0.isEmpty }.joined(separator: ". ")
+        mailFeedback.superview?.setAccessibilityLabel(label)
+    }
+
+    func mailStatus(_ detail:String, loading:Bool = false, error:Bool = false, searching:Bool = false) {
+        busy(loading)
+        let active = loading || searching
+        let status = active ? localized("Подключаем…","Connecting…") : error ? localized("Ошибка","Error") : ""
+        setBadge(mailBadge, title: status, error: error)
+        mailBadge.superview?.isHidden = status.isEmpty
+        setMailDetail(detail)
+        mailFeedback.textColor = error ? .systemRed : .labelColor
+        mailArrow.isHidden = loading
+        mailSpinner.frame.origin.x = searching ? 374 : 399
+        mailFeedback.frame.size.width = searching ? 310 : 336
+        mailSpinner.isHidden = !active
+        if active { mailSpinner.startAnimation(nil) } else { mailSpinner.stopAnimation(nil) }
+        (mailFeedback.superview as? ProviderCard)?.connecting = active
+    }
+
+    func presentMailMenu(_ menu:AddressMenu, using show:(AddressMenu,NSPoint,NSView)->Void) {
+        guard let card = mailFeedback.superview else { return }
+        // Keep updating an open list, but let the user choose its sender.
+        pendingMailAddition = nil
+        menu.minimumWidth = card.frame.width
+        show(menu,NSPoint(x:card.frame.minX,y:card.frame.minY-2),self)
+    }
+
+    private func configureIdleCard(_ card: ProviderCard, google: Bool, address: String) {
+        let selected = card.selectedProvider
+        let name = google ? "Gmail" : localized("Другая почта", "Other email")
+        let detail = selected ? address : google
+            ? localized("Отправка напрямую, без запуска «Почты».", "Send directly without opening Mail.")
+            : localized("Для iCloud, Яндекса, Mail.ru и других сервисов.", "For iCloud, Yahoo, Outlook and other services.")
+        let desc = google ? feedback : mailFeedback
+        desc.stringValue = detail
+        desc.font = .systemFont(ofSize: 13)
+        desc.textColor = selected ? .labelColor : NSColor.secondaryLabelColor.inDarkMode(NSColor(white: 0.78, alpha: 1))
+        desc.toolTip = selected ? address : nil
+        if selected { desc.lineBreakMode = .byTruncatingMiddle }
+        desc.frame = NSRect(x:58,y:38,width:336,height:18)
+        let badge = google ? gmailBadge : mailBadge
+        if !google && !selected {
+            badge.superview?.isHidden = true
+            card.setAccessibilityLabel(name + ". " + detail)
+        } else {
+            let status = selected ? localized("Подключено","Connected") : localized("Рекомендуем","Recommended")
+            setBadge(badge, title: selected ? "✓ " + status : status, recommendation: !selected)
+            card.setAccessibilityLabel(name + ". " + status + ". " + detail +
+                (selected ? localized(". Изменить адрес", ". Change address") : ""))
+        }
+    }
+
+    func restoreGmailCard(address: String) {
+        guard let card = feedback.superview as? ProviderCard else { return }
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        gmailArrow.isHidden = false
+        card.connecting = false
+        configureIdleCard(card, google: true, address: address)
+    }
+
+    func showLoginError(_ error: Error) {
+        showFeedback(Self.loginErrorText(error), error: true)
+    }
+
+    func showFeedback(_ text: String, error: Bool = false) {
+        (feedback.superview as? ProviderCard)?.connecting = !error
+        let status = error ? localized("Ошибка", "Error") : localized("Подключаем…", "Connecting…")
+        setBadge(gmailBadge, title:status, error:error)
+        spinner.frame.origin.x = 374
+        feedback.frame.size.width = error ? 336 : 310
+        spinner.isHidden = error
+        if error { spinner.stopAnimation(nil) } else { spinner.startAnimation(nil) }
+        feedback.font = .systemFont(ofSize: 13, weight: error ? .medium : .regular)
+        feedback.textColor = error ? .systemRed : .labelColor
+        feedback.stringValue = text
+        feedback.toolTip = text
+        cards.first?.setAccessibilityLabel("Gmail. " + status + ". " + text)
+    }
+    var choose: ((Bool)->Void)?
+    var goBack: (()->Void)?
+    let feedback = NSTextField(labelWithString:"")
+    var login: GoogleLogin?
+    private weak var pendingGmailMenu: AddressMenu?
+
+    func finishLogin() {
+        login = nil
+        pendingGmailMenu?.cancelTracking()
+        pendingGmailMenu = nil
+    }
+
+    func cancelLogin() {
+        guard let login else { return }
+        task?.cancel()
+        login.cancel()
+        finishLogin()
+    }
+    var task: Task<Void,Never>?
+    private var cards = [NSButton]()
+    override func draw(_ dirtyRect:NSRect) {
+        NSColor.canvas.setFill()
+        bounds.fill()
+    }
+    init(height:CGFloat, setup:Bool, selectedAddress: String = "", googleSelected: Bool = false,
+         recovering:Bool = false, offersGmail:Bool = true) {
+        super.init(frame:NSRect(x:0,y:0,width:488,height:height))
+        if !setup {
+            let title = NSTextField(labelWithString:recovering ? localized("Выбери отправителя","Choose a sender")
+                                                              : localized("Добавить отправителя","Add a sender"))
+            let base = NSFont.systemFont(ofSize:24,weight:.medium)
+            title.font = NSFont(descriptor:base.fontDescriptor.withDesign(.serif)!,size:24)
+            title.textColor = HeaderBackground.brandColor
+            title.frame = NSRect(x:26,y:height-56,width:436,height:32)
+            addSubview(title)
+        }
+        let top = height - (setup ? 30 : 80)
+        for google in [true,false] {
+            if google && !offersGmail { continue }
+            let y = top - (google || !offersGmail ? 68 : 150)
+            let card = ProviderCard(frame:NSRect(x:28,y:y,width:432,height:68))
+            card.title = ""
+            card.isBordered = false
+            card.tag = google ? 1:0
+            card.target = self
+            card.action = #selector(selectProvider(_:))
+            card.wantsLayer = true
+            card.layer?.cornerRadius = 9
+            let name = google ? "Gmail" : localized("Другая почта","Other email")
+            let selected = setup && !selectedAddress.isEmpty && google == googleSelected
+            card.selectedProvider = selected
+            let icon = NSImageView(frame:NSRect(x:google ? 18:15,y:google ? 21:18,width:google ? 26:32,height:google ? 26:32))
+            icon.image = google ? Bundle.main.url(forResource:"Google",withExtension:"png").flatMap { NSImage(contentsOf:$0) } :
+                NSWorkspace.shared.icon(forFile:"/System/Applications/Mail.app")
+            card.addSubview(icon)
+            let heading = NSTextField(labelWithString:name)
+            heading.font = .systemFont(ofSize:15,weight:.semibold)
+            // Keep space for the last glyph at fractional display scales.
+            // Anchor the status to the measured title, excluding that extra space.
+            let titleWidth = ceil(heading.intrinsicContentSize.width)
+            heading.frame = NSRect(x:58,y:12,width:titleWidth + 4,height:20)
+            card.addSubview(heading)
+            card.addSubview(google ? feedback : mailFeedback)
+            do {
+                let badge = google ? gmailBadge : mailBadge
+                badge.alignment = .center
+                let x = heading.frame.minX + titleWidth + 12
+                let pill = AdaptivePanel(frame:NSRect(x:x, y:heading.frame.midY-9, width:0, height:18))
+                pill.wantsLayer = true
+                pill.layer?.cornerRadius = 9
+                pill.addSubview(badge)
+                card.addSubview(pill)
+            }
+            configureIdleCard(card, google: google, address: selectedAddress)
+            do {
+                let spinner = google ? self.spinner : mailSpinner
+                spinner.style = .spinning
+                spinner.controlSize = .small
+                spinner.isHidden = true
+                card.addSubview(spinner)
+            }
+            let arrow = google ? gmailArrow : mailArrow
+            arrow.frame = NSRect(x:398,y:24,width:18,height:20)
+            arrow.image = NSImage(systemSymbolName:"chevron.right",accessibilityDescription:nil)
+            arrow.contentTintColor = accent
+            card.addSubview(arrow)
+            cards.append(card)
+            addSubview(card)
+            if !google { mailDetail = mailFeedback.stringValue }
+        }
+        let back = NSButton(title:localized("‹  Назад","‹  Back"),target:self,action:#selector(previous))
+        back.isBordered = false
+        back.contentTintColor = accent
+        back.frame = NSRect(x:28,y:KindleSettingsWindow.Layout.actionY,width:90,height:34)
+        back.alignment = .left
+        addSubview(back)
+
+        if let card = mailFeedback.superview {
+            let title = MailAddressHelpOverlay.helpTitle
+            mailHelpLink.isBordered = false
+            mailHelpLink.attributedTitle = settingsLink(title, font: .systemFont(ofSize: 13))
+            mailHelpLink.setAccessibilityRole(.link)
+            mailHelpLink.setAccessibilityLabel(title)
+            let width = ceil(mailHelpLink.attributedTitle.size().width) + 8
+            mailHelpLink.frame = NSRect(x: card.frame.minX + mailFeedback.frame.minX - 2,
+                                        y: card.frame.minY - 16, width: width, height: 22)
+            mailHelpLink.target = self
+            mailHelpLink.action = #selector(openMailHelp)
+            mailHelpLink.isHidden = true
+            addSubview(mailHelpLink)
+        }
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    override func hitTest(_ point:NSPoint) -> NSView? {
+        let local = convert(point,from:superview)
+        if !mailHelpLink.isHidden && mailHelpLink.frame.contains(local) { return mailHelpLink }
+        return cards.first { $0.frame.contains(local) } ?? super.hitTest(point)
+    }
+    func chooseGmail(accounts: [String], current: String,
+                     present: (AddressMenu, NSPoint, NSView) -> Void,
+                     select: @escaping (String) -> Void, connect: @escaping () -> Void) {
+        let saved = GmailAccounts.merged(accounts.filter { !$0.isEmpty }, [])
+        guard !saved.isEmpty, let card = cards.first(where: { $0.tag == 1 }) else {
+            connect()
+            return
+        }
+        let menu = AddressMenu(addresses: [], currentAddress: current,
+                               addTitle: localized("Добавить аккаунт Gmail", "Add Gmail account"),
+                               gmailAddresses:saved,currentProvider:.gmail,selectGmail:select,
+                               add: connect, select: select)
+        if login != nil { pendingGmailMenu = menu }
+        present(menu, NSPoint(x: card.frame.minX, y: card.frame.minY - 2), self)
+    }
+
+    func busy(_ value:Bool) { cards.forEach { $0.isEnabled = !value } }
+    func stop() {
+        stopMailSearch()
+        returnFromMail = nil
+        mailHelp?.dismiss()
+        permissionOverlay?.removeFromSuperview()
+        cancelLogin()
+        removeFromSuperview()
+    }
+    @objc private func selectProvider(_ sender:NSButton) { choose?(sender.tag == 1) }
+    @objc private func previous() { stop(); goBack?() }
+}
+
+extension KindleSettingsWindow {
+    private func connectMail(_ panel: ProviderPanel, setup: Bool, select: @escaping (String) -> Void,
+                             returningFrom baseline: [String]? = nil, checkOnce: Bool = false,
+                             keepingHelp: Bool = false) {
+        guard let loadAccounts, panel.superview != nil else { return }
+        let screen = setup ? setupScreen : nil
+        panel.stopMailSearch(keepingHelp: keepingHelp || checkOnce || panel.mailHelp?.superview != nil)
+        panel.searchBaseline = baseline
+        if let baseline {
+            panel.restoreMailCard()
+            screen?.primary.isEnabled = screen?.picker?.verifiedAddress != nil
+            presentMailChoices(panel, setup: setup, select: select, accounts: baseline, searching: true, checkOnce: checkOnce)
+            return
+        }
+        screen?.primary.isEnabled = false
+        panel.mailStatus(localized("Проверяем адреса в «Почте»…", "Checking addresses in Mail…"), loading: true)
+        panel.task = Task { [weak self, weak panel, weak screen] in
+            do {
+                let accounts = try await loadAccounts()
+                guard !Task.isCancelled, let self, let panel, self.provider === panel, panel.superview != nil else { return }
+                screen?.primary.isEnabled = screen?.picker?.verifiedAddress != nil
+                self.presentMailChoices(panel, setup: setup, select: select,
+                                        accounts: GmailAccounts.merged([], accounts.filter { !$0.isEmpty }))
+            } catch {
+                guard !Task.isCancelled, let panel else { return }
+                self?.mailCheckFailed(error, panel: panel, screen: screen)
+            }
+        }
+    }
+
+    private func mailCheckFailed(_ error: Error, panel: ProviderPanel, screen: SetupScreen?) {
+        guard provider === panel, panel.superview != nil else { return }
+        panel.mailHelp?.dismiss()
+        panel.stopMailSearch()
+        panel.searchBaseline = nil
+        screen?.primary.isEnabled = screen?.picker?.verifiedAddress != nil
+        let denied = (error as? MailAutomation.Failure)?.code == -1743
+        panel.mailStatus(denied
+            ? localized("Разреши доступ в настройках «Автоматизация».","Allow access in Automation settings.")
+            : localized("Нет связи с «Почтой». Нажми ещё раз.","Couldn’t reach Mail. Try again."),error:true)
+    }
+
+    private func searchForNewMailAddress(_ menu: AddressMenu, panel: ProviderPanel, baseline: [String], checkOnce: Bool,
+                                         offerHelp: @escaping () -> Void,
+                                         didFinish: @escaping ([String], Set<String>) -> Void) {
+        guard let loadAccounts else { return }
+        let previous = Set(baseline.map { $0.lowercased() })
+        let interval = mailRefreshInterval
+        let clock = ContinuousClock()
+        let started = clock.now
+        let deadline = started + (checkOnce ? mailRefreshLimit : mailSearchLimit)
+        var latest = baseline
+        let finish: (Set<String>) -> Void = { [weak panel, weak menu] added in
+            guard let panel, let menu, panel.liveMailMenu === menu else { return }
+            panel.finishMailSearch()
+            didFinish(latest, added)
+        }
+        panel.startMailSearch(menu, until: deadline, helpAt: checkOnce ? nil : started + mailHelpDelay,
+                              offerHelp: offerHelp) { finish([]) }
+        panel.task = Task { [weak self, weak panel, weak menu] in
+            do {
+                while !Task.isCancelled {
+                    let start = clock.now
+                    let accounts = try await loadAccounts()
+                    try Task.checkCancellation()
+                    latest = GmailAccounts.merged([], accounts.filter { !$0.isEmpty })
+                    let added = Set(latest.map { $0.lowercased() }).subtracting(previous)
+                    if !added.isEmpty || checkOnce || clock.now >= deadline {
+                        finish(added)
+                        return
+                    }
+                    try await clock.sleep(until: min(start + interval, deadline))
+                }
+            } catch {
+                guard !Task.isCancelled, let self, let panel, panel.liveMailMenu === menu else { return }
+                self.mailCheckFailed(error, panel: panel, screen: self.setupScreen)
+            }
+        }
+    }
+
+    private func showMailHelp(_ panel: ProviderPanel, setup: Bool, accounts: [String], select: @escaping (String) -> Void) {
+        guard provider === panel, panel.superview != nil, let content = window?.contentView else { return }
+        let help = MailAddressHelpOverlay(bounds: content.bounds)
+        let refresh = { [weak self, weak panel] in
+            guard let self, let panel, self.provider === panel else { return }
+            self.connectMail(panel, setup: setup, select: select, returningFrom: accounts)
+        }
+        help.onRetry = refresh
+        help.onCancel = { [weak panel] in
+            // The search can expire while the user is reading the instructions.
+            if let panel, panel.mailResultsExpired { panel.pendingMailAddition?() }
+        }
+        help.openAccounts = { [weak self] in
+            _ = self?.openExternalURL(SetupScreen.internetAccountsURL)
+        }
+        panel.mailHelp = help
+        help.present(in: content)
+        // The link also survives a timeout or closing the address menu.
+        if panel.pendingMailAddition == nil || panel.mailResultsExpired { refresh() }
+    }
+
+    private func presentMailChoices(_ panel: ProviderPanel, setup: Bool, select: @escaping (String) -> Void,
+                                    accounts: [String], searching: Bool = false, checkOnce: Bool = false) {
+        let screen = setup ? setupScreen : nil
+        var displayed = accounts
+        let resumeAddition = { [weak self, weak panel] in
+            guard let self, let panel, self.provider === panel, panel.superview != nil else { return }
+            self.connectMail(panel, setup: setup, select: select, returningFrom: displayed)
+        }
+        let openMail = { [weak self, weak panel, weak screen] in
+            guard let self, let panel, self.provider === panel, panel.superview != nil else { return }
+            panel.stopMailSearch()
+            let accounts = displayed
+            panel.mailMenuReady = true
+            panel.returnFromMail = resumeAddition
+            screen?.primary.isEnabled = false
+            panel.mailStatus(accounts.isEmpty
+                ? localized("Выбери почтовый сервис и войди в аккаунт.", "Choose a provider and sign in to Mail.")
+                : localized("В «Почте» выбери «Добавить учётную запись…».", "In Mail, choose Add Account…"), loading: true)
+            if !self.openMailForSetup() {
+                panel.returnFromMail = nil
+                panel.mailMenuReady = false
+                screen?.primary.isEnabled = screen?.picker?.verifiedAddress != nil
+                panel.mailStatus(localized("Не удалось открыть «Почту». Попробуй ещё раз.", "Couldn’t open Mail. Try again."), error: true)
+            }
+        }
+        if !searching && ((!setup && senderRecovery != .choosing) || (!panel.mailMenuReady && accounts.isEmpty)) {
+            openMail()
+            return
+        }
+        panel.mailMenuReady = true
+        let menu = AddressMenu(addresses: accounts, currentAddress: savedSenderAddress,
+            addTitle: localized("Добавить учётную запись в «Почте» ↗", "Add an account in Mail ↗"),
+            gmailAddresses: [], currentProvider: senderProvider, add: openMail, select: { [weak panel] address in
+                panel?.stopMailSearch()
+                select(address)
+            })
+        if !searching {
+            if !selectedGmail, screen?.picker?.verifiedAddress != nil {
+                // Opening or dismissing the menu keeps the sender used by Continue.
+                panel.restoreMailCard()
+            } else {
+                panel.mailStatus(accounts.isEmpty
+                    ? localized("Адресов пока нет. Нажми для обновления.", "No addresses yet. Click to refresh.")
+                    : localized("Выбери адрес из «Почты».", "Choose an address from Mail."))
+            }
+            guard window?.isVisible != true || window?.isKeyWindow == true else { return }
+            panel.presentMailMenu(menu, using: presentSetupSenderMenu)
+            return
+        }
+
+        // Prepare the menu as Mail changes. Only a card click may start menu tracking.
+        let current = selectedGmail ? "" : savedSenderAddress
+        if !checkOnce {
+            panel.pendingMailAddition = { [weak self, weak panel] in
+                guard let self, let panel else { return }
+                self.connectMail(panel, setup: setup, select: select, returningFrom: accounts, keepingHelp: true)
+            }
+        }
+        let offerHelp = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            self.showMailHelp(panel, setup: setup, accounts: accounts, select: select)
+        }
+        searchForNewMailAddress(menu, panel: panel, baseline: accounts, checkOnce: checkOnce,
+                                offerHelp: offerHelp) { [weak self, weak panel, weak menu] result, added in
+            guard let panel, let menu, self?.provider === panel, panel.superview != nil else { return }
+            if panel.pendingMailAddition != nil && !added.isEmpty {
+                panel.mailHelp?.dismiss()
+                panel.pendingMailAddition = nil
+                if added.count == 1, let address = result.first(where: { added.contains($0.lowercased()) }) {
+                    panel.stopMailSearch()
+                    select(address)
+                    return
+                }
+            }
+            displayed = result
+            menu.finishMailSearch(accounts: result, added: added, current: current)
+            if !added.isEmpty { panel.onMailHelp = nil }
+        }
+    }
+
+    private func providerChoice(setup:Bool, mail:(()->Void)? = nil) {
+        let recovering = senderRecovery == .choosing
+        guard googleClient != nil || recovering, let content = window?.contentView else { mail?(); return }
+        provider?.stop()
+        let screen = setup ? content as? SetupScreen : nil
+        let address = screen?.picker?.verifiedAddress ?? ""
+        let panel = ProviderPanel(height:setup ? (setupScreen?.progressBar?.frame.minY ?? 330)-4 : content.bounds.height-Layout.headerHeight,
+                                  setup:setup, selectedAddress:address, googleSelected:selectedGmail,
+                                  recovering:recovering, offersGmail:googleClient != nil)
+        screen?.primary.isEnabled = !address.isEmpty
+        provider = panel
+        let counter = screen?.stepLabel
+        let privacy = content.subviews.first { $0.identifier == Self.privacyID }
+        content.addSubview(panel, positioned: counter == nil ? .above : .below, relativeTo: counter)
+        if setup && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.2
+                panel.animator().alphaValue = 1
+            }
+        }
+        let hidden = content.subviews.filter {
+            $0 !== panel && $0 !== counter && $0 !== screen?.primary && $0 !== privacy &&
+            !$0.isHidden && $0.frame.maxY <= panel.frame.height
+        }
+        hidden.forEach { $0.isHidden = true }
+        panel.goBack = { [weak self] in
+            hidden.forEach { $0.isHidden = false }
+            if setup { self?.setupScreen?.back?() }
+            if recovering { self?.cancelSenderRecovery() }
+        }
+        let selectAccount: (String, SenderProvider) -> Void = { [weak self, weak panel] selected, method in
+            guard let self, let panel, self.provider === panel, panel.superview != nil else { return }
+            panel.cancelLogin()
+            panel.removeFromSuperview()
+            hidden.forEach { $0.isHidden = false }
+            if setup { self.setupSender(selected,via:method); return }
+            self.selectSender(selected,via:method)
+            if recovering {
+                self.senderRecovery = nil
+                self.reviewSelection()
+            }
+        }
+        let connect: () -> Void = { [weak self, weak panel, weak screen] in
+            guard let self, let panel, self.provider === panel, panel.superview != nil,
+                  let client = self.googleClient else { return }
+            screen?.primary.isEnabled = false
+            // A closed browser tab never calls back. An explicit retry supersedes it.
+            panel.cancelLogin()
+            panel.showFeedback(localized("Заверши вход в браузере.","Finish signing in on the Google tab."))
+            let authorize = self.authorizeSetupGmail
+            let login = GoogleLogin()
+            panel.login = login
+            panel.task = Task { [weak self,weak panel,weak screen] in
+                do {
+                    try Task.checkCancellation()
+                    let address = try await authorize(login, client)
+                    guard let self, let panel, panel.window != nil, !Task.isCancelled, panel.login === login else { return }
+                    panel.finishLogin()
+                    self.window?.makeKeyAndOrderFront(nil)
+                    selectAccount(address,.gmail)
+                } catch {
+                    guard let panel, panel.window != nil, !Task.isCancelled, panel.login === login else { return }
+                    panel.finishLogin()
+                    screen?.primary.isEnabled = !address.isEmpty
+                    panel.busy(false)
+                    if let window = panel.window, let content = window.contentView,
+                       let overlay = GmailPermissionOverlay(error:error, bounds:content.bounds) {
+                        panel.restoreGmailCard(address: address)
+                        window.makeKeyAndOrderFront(nil)
+                        panel.permissionOverlay = overlay
+                        overlay.onRetry = panel.retryLogin
+                        overlay.present(in:content)
+                    } else {
+                        panel.showLoginError(error)
+                    }
+                }
+            }
+        }
+        panel.retryLogin = connect
+        panel.choose = { [weak self,weak panel,weak screen] google in
+            guard let self, let panel else { return }
+            if !google {
+                guard panel.returnFromMail == nil else { return }
+                if panel.login != nil {
+                    panel.cancelLogin()
+                    panel.restoreGmailCard(address: address)
+                    screen?.primary.isEnabled = !address.isEmpty
+                }
+                if panel.liveMailMenu == nil || panel.mailResultsExpired {
+                    let previous = panel.searchBaseline
+                    self.connectMail(panel, setup: setup, select: { selectAccount($0, .mail) },
+                                     returningFrom: previous, checkOnce: previous != nil)
+                }
+                if let menu = panel.liveMailMenu {
+                    panel.presentMailMenu(menu, using: self.presentSetupSenderMenu)
+                }
+                return
+            }
+            let pending = panel.login
+            if pending == nil { panel.stopMailSearch() }
+            // In settings the initial Add action goes straight to the browser.
+            guard setup || recovering || pending != nil else { connect(); return }
+            panel.chooseGmail(accounts: self.connectedGmailAccounts(), current: self.selectedGmail ? self.savedSenderAddress : "",
+                              present: self.presentSetupSenderMenu, select: { [weak panel] address in
+                guard let panel, panel.login === pending else { return }
+                selectAccount(address, .gmail)
+            }, connect: { [weak panel] in
+                guard let panel, panel.login === pending else { return }
+                connect()
+            })
+        }
+    }
 }

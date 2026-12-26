@@ -387,7 +387,7 @@ struct KindleTests {
             let settingsHeader: CGFloat = 121
             controller.beginSetup(progress)
             try expect(controller.setupScreen?.page == .kindle, "Setup starts with Kindle")
-            for page in SetupPage.allCases {
+            for page in SetupPage.standardSteps + [.ready] {
                 let screen = SetupScreen(page: page, address: "", sender: "")
                 try expect(screen.bounds.width == settingsSize?.width && screen.subviews.first?.frame.height == settingsHeader, "Stable width and header")
                 let labels = screen.subviews.compactMap { $0 as? NSTextField }
@@ -432,7 +432,7 @@ struct KindleTests {
                            header.languageFrame == language.frame.offsetBy(dx: 0, dy: -header.frame.minY),
                            "Language control aligned to brand")
                 let covered = HeaderBackground.sparks.filter { header.languageFrame.contains(NSPoint(x: $0.x, y: 121 - $0.y)) }
-                try expect(covered.count == 1 && covered.first?.x == 431, "Only one star behind language picker")
+                try expect(covered.count == 1 && covered.first?.x == 411, "Only one star behind language picker")
                 let rows = labels.filter { $0.identifier?.rawValue == "SetupInstruction" }
                 let links = screen.subviews.compactMap { $0 as? NSButton }.filter { $0 !== screen.primary && $0 !== screen.picker && $0 !== screen.copyButton }
                 for link in links {
@@ -545,7 +545,7 @@ struct KindleTests {
                                instruction.attributedStringValue.attribute(.font, at: command.location, effectiveRange: nil) as? NSFont == .systemFont(ofSize: 14, weight: .semibold),
                                "One sentence with the Finder command emphasized")
                     try expect(instruction.cell!.cellSize(forBounds: instruction.bounds).height <= instruction.frame.height &&
-                               instruction.frame.minY - DonationFooter.height == (locale == .russian ? 37 : 36) &&
+                               instruction.frame.minY - KindleSettingsWindow.Layout.footerHeight == (locale == .russian ? 37 : 36) &&
                                stepTitle.frame.minY - art[0].frame.maxY == 26, "Compact final layout without clipping")
                     try expect(links.isEmpty && screen.primary.title == localized("Открыть настройки", "Open settings") &&
                                caption.size().width + 4 <= screen.primary.frame.width && screen.primary.frame.midY == subtitle.frame.midY &&
@@ -669,7 +669,7 @@ struct KindleTests {
                 try expect(screen.bounds.height - top == settingsHeader + 108 && bar.frame.maxY < title.frame.minY && top < bar.frame.minY, "Progress between heading and instructions")
                 try expect(zip(instructions, instructions.dropFirst()).allSatisfy { $0.minY - $1.maxY == 16 },
                            "16 pt between rows, including the notice between items 1 and 2")
-                try expect(screen.primary.frame.minY == 28 && links.allSatisfy { $0.frame.minY >= 28 }, "Bottom action margin")
+                try expect(screen.primary.frame.minY == KindleSettingsWindow.Layout.actionY && links.allSatisfy { $0.frame.minY >= KindleSettingsWindow.Layout.actionY }, "Bottom action margin")
                 let emphasized = page.instructions.flatMap { line in
                     line.components(separatedBy: "*").enumerated().compactMap { $0.offset % 2 == 1 ? $0.element : nil }
                 }
@@ -824,7 +824,8 @@ struct KindleTests {
             try checkFinderInstructions(controller, opened: false)
             try expect(controller.setupScreen?.message.stringValue == "", "Allow Finder to start")
             controller.refreshFinderStatus(now: start + .seconds(3))
-            try expect(controller.setupScreen?.message.stringValue == localized("Перезапусти Finder и вернись сюда.", "Relaunch Finder and return here."), "Restart hint")
+            try expect(controller.setupScreen?.subviews.contains { $0 is FinderExtensionOverlay } == false &&
+                       controller.setupScreen?.message.stringValue == "", "No premature warning")
             controller.setupScreen?.advance?()
             try checkFinderInstructions(controller, opened: false)
             controller.finderRunning = { true }
@@ -938,9 +939,509 @@ struct KindleTests {
 
     private static let interfaceThemes: [KindleTheme] = KindleTheme.selectionEnabled ? KindleTheme.allCases : [.matcha]
 
+    static func gmailSound(_ directory: URL) throws {
+        var count = 0
+        GmailStartSound.begin(enabled: false) { count += 1 }
+        try expect(count == 0, "Disabled sound")
+        GmailStartSound.begin(enabled: true) { count += 1 }
+        try expect(count == 1, "Single start sound")
+        let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
+        let row = controller.window?.contentView?.subviews.first { $0.identifier?.rawValue == "CloseMailRow" }
+        let soundRow = controller.window?.contentView?.subviews.first { $0.identifier?.rawValue == "SoundRow" }
+        guard let quit = row?.subviews.compactMap({$0 as? NSButton}).first,
+              let sound = soundRow?.subviews.compactMap({$0 as? NSButton}).first else { throw TestFailure(message:"Missing options") }
+        func checkInactiveOption(_ row: NSView?, _ toggle: NSButton, _ scope: String) throws {
+            guard let row, let info = row.subviews.compactMap({ $0 as? NSButton }).first(where: {
+                $0.action == NSSelectorFromString("showHelp:")
+            }) else { throw TestFailure(message:"Missing option help") }
+            try expect(!toggle.isEnabled && toggle.alphaValue < 1 && row.alphaValue == 1 &&
+                       info.isEnabled && info.alphaValue == 1, "Only the inactive toggle is dimmed")
+            try expect(info.toolTip?.contains(scope) == true && info.accessibilityHelp() == info.toolTip,
+                       "Help explains which sending method uses this option")
+        }
+        var changes = [Bool]()
+        controller.onSaveSound = { changes.append($0) }
+        controller.configureSenderOption(google:false)
+        try expect(sound.state == .on && !sound.isEnabled && quit.isEnabled && quit.state == .off, "Sound stays on but disabled for Mail")
+        try checkInactiveOption(soundRow, sound, localized("При отправке через Gmail короткий сигнал подскажет, что книги уже в пути.", "When you send books through Gmail, a short sound lets you know they’re on their way."))
+        quit.performClick(nil)
+        controller.configureSenderOption(google:true)
+        try expect(quit.state == .on && !quit.isEnabled && sound.isEnabled && changes.isEmpty, "Mail setting preserved for Gmail")
+        try checkInactiveOption(row, quit, localized("При отправке книг через «Почту» она автоматически закроется, даже если была открыта заранее.", "When you send books through Mail, it quits automatically afterward, even if it was already open."))
+        sound.performClick(nil)
+        controller.configureSenderOption(google:false)
+        try expect(!sound.isEnabled && sound.state == .off && changes == [false] && quit.state == .on, "Independent options")
+        controller.configureSenderOption(google:true)
+        try expect(sound.isEnabled && sound.state == .off && changes == [false], "Remember sound state")
+        try expect(NSSound(contentsOfFile:"Assets/SendStart.wav", byReference:false) != nil, "Load flight sound")
+    }
+
+    static func gmail(_ directory:URL) throws {
+        try expect(GoogleLogin.browserTimeout == .seconds(300), "Five minutes for Gmail sign-in")
+        let attempt = GoogleLogin()
+        var timedOut = false
+        Task { @MainActor in
+            do { _ = try await attempt.waitForCode(timeout: .milliseconds(5)) {} }
+            catch GmailError.browserTimeout { timedOut = true }
+            catch {}
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while !timedOut && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        try expect(timedOut, "Missing browser callback raises a distinct timeout")
+        let pdf = try makeFile(directory,name:"Книга 1.pdf",bytes:3)
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName:suite)!
+        defer { store.removePersistentDomain(forName:suite) }
+        let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+        let wizard = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+            senderAddress:"", closesMail:false,
+            googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+        // A successful Automation prompt must continue the original Add sender action.
+        let settings = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+            senderAddress:"one@gmail.com", closesMail:false,initialProvider:.gmail,
+            googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+        settings.connectedGmailAccounts = { ["one@gmail.com"] }
+        var mailOpens = 0
+        var mailAddresses: [String] = []
+        store.set(["one@gmail.com"],forKey:"GoogleSenders")
+        try expect(SenderProvider.selected(for:"ONE@gmail.com",in:store) == .gmail, "Legacy sender retains Gmail")
+        SenderProvider.mail.save(for:"one@gmail.com",in:store)
+        try expect(SenderProvider.selected(for:"ONE@gmail.com",in:store) == .mail, "Explicit Mail wins over Gmail registration")
+        var permitMail = false
+        settings.loadAccounts = {
+            await Task.yield()
+            guard permitMail else { throw MailAutomation.Failure(code:-1743,details:"Denied") }
+            return mailAddresses
+        }
+        settings.openExternalURL = { url in
+            if url.lastPathComponent == "Mail.app" { mailOpens += 1 }
+            return true
+        }
+        var mailMenu: AddressMenu?
+        var savedMail: String?
+        settings.onSaveSender = { address, provider in
+            savedMail = address
+            provider.save(for:address,in:store)
+        }
+        settings.presentSetupSenderMenu = { menu,_,_ in mailMenu = menu }
+        let addMail = settings.senderAddressMenu(accounts:[])
+        addMail.performActionForItem(at:addMail.numberOfItems-1)
+        for allowed in [false,true] {
+            permitMail = allowed
+            guard let providers = settings.window?.contentView?.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                throw TestFailure(message:"Missing provider choices")
+            }
+            providers.choose?(false)
+            try expect(providers.superview != nil && !providers.mailSpinner.isHidden && savedMail == nil, "Keep provider visible while requesting access")
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+            try expect(providers.superview != nil && providers.mailSpinner.isHidden == !allowed && mailMenu == nil, "Denial permits retry and Mail opens without closing choices")
+            try expect(mailOpens == (allowed ? 1 : 0), "Only granted access proceeds directly to Mail")
+        }
+        settings.mailRefreshInterval = .milliseconds(10)
+        var reads = 0
+        settings.loadAccounts = {
+            reads += 1
+            if reads == 1 { return [] }
+            return ["one@gmail.com","ONE@gmail.com"]
+        }
+        let returnToSettings = Notification(name:NSWindow.didBecomeKeyNotification,object:settings.window)
+        settings.windowDidBecomeKey(returnToSettings)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        try expect(reads == 2 && mailMenu == nil && savedMail == "one@gmail.com" && settings.senderProvider == .mail &&
+                   SenderProvider.selected(for:"one@gmail.com",in:store) == .mail,
+                   "Adding a single Mail address selects Mail even when the previous Gmail spelling matches")
+        mailMenu = nil
+        settings.loadAccounts = { mailAddresses }
+        let restore = settings.senderAddressMenu(accounts:["one@gmail.com"])
+        restore.performActionForItem(at:0)
+        savedMail = nil
+        let both = ["one@gmail.com","two@gmail.com"]
+        settings.connectedGmailAccounts = { both }
+        mailAddresses = both + ["ONE@gmail.com"]
+        var refreshCount = 0
+        settings.loadAuthorizedAccounts = {
+            refreshCount += 1
+            guard permitMail else { throw MailAutomation.Failure(code:-1743,details:"Denied") }
+            return mailAddresses
+        }
+        let button = NSButton()
+        for allowed in [true,false,true] {
+            permitMail = allowed
+            var result: AddressMenu?
+            settings.refreshSenderMenu(from:button) { result = $0 }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+            try expect(result?.items.filter { both.contains($0.title) }.map(\.title) == (allowed ? both + both : both), "Fresh addresses per provider, Gmail still available without permission")
+        }
+        try expect(refreshCount == 3 && button.isEnabled, "Refresh on every opening")
+        let root = settings.senderAddressMenu(accounts:both)
+        root.performActionForItem(at:root.numberOfItems-1)
+        guard let mailPanel = settings.window?.contentView?.subviews.compactMap({ $0 as? ProviderPanel }).first else { throw TestFailure(message:"Mail provider missing") }
+        mailPanel.choose?(false)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        try expect(mailOpens == 2 && mailPanel.returnFromMail != nil && mailMenu == nil, "Add opens Mail directly even with existing accounts")
+        settings.mailHelpDelay = .milliseconds(75)
+        settings.windowDidBecomeKey(returnToSettings)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.03))
+        func visibleMailHints() -> [NSTextField] {
+            mailPanel.subviews.compactMap { $0 as? NSTextField }.filter {
+                !$0.isHidden && !$0.stringValue.isEmpty && $0.frame.maxY < mailPanel.mailFeedback.superview!.frame.minY
+            }
+        }
+        let searching = localized("Ищем новый адрес…", "Looking for a new address…")
+        try expect(mailMenu == nil && !mailPanel.mailSpinner.isHidden && mailPanel.mailHelpLink.isHidden,
+                   "Returning starts only the card indicator")
+        mailPanel.choose?(false)
+        guard let missingMenu = mailMenu else { throw TestFailure(message: "Expected menu while searching") }
+        try expect(!mailPanel.mailSpinner.isHidden && visibleMailHints().isEmpty &&
+                   mailPanel.mailFeedback.stringValue == searching && missingMenu.numberOfItems == 4 &&
+                   missingMenu.items.prefix(2).map(\.title) == both && missingMenu.items.last?.isEnabled == true,
+                   "Keep addresses and Add available while progress is shown on the card")
+        try waitForUI("Help should become available while the existing menu is open") { !mailPanel.mailHelpLink.isHidden }
+        try expect(mailMenu === missingMenu, "Offering help preserves the open menu")
+        let helpTitle = localized("Новый адрес не появился?", "New address missing?")
+        try expect(missingMenu.items.prefix(2).map(\.title) == both && missingMenu.numberOfItems == 4 &&
+                   missingMenu.items[2].isSeparatorItem && !missingMenu.items.contains { $0.title == helpTitle } &&
+                   !mailPanel.mailHelpLink.isHidden && mailPanel.mailHelpLink.attributedTitle.string == helpTitle &&
+                   missingMenu.items.first?.state == .off && !mailPanel.mailSpinner.isHidden &&
+                   visibleMailHints().isEmpty && mailPanel.mailHelp == nil &&
+                   savedMail == nil && settings.senderProvider == .gmail, "Show existing Mail accounts, add and help without changing Gmail")
+        missingMenu.menuDidClose(missingMenu)
+        try expect(!mailPanel.mailHelpLink.isHidden, "Closing the menu keeps the link available")
+        mailPanel.mailHelpLink.performClick(nil)
+        guard let help = mailPanel.mailHelp else { throw TestFailure(message: "Expected help in the card") }
+        mailMenu = nil
+        var refreshReads = 0
+        settings.loadAccounts = { refreshReads += 1; return mailAddresses }
+        settings.mailHelpDelay = .milliseconds(200)
+        help.retry.performClick(nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+        try expect(mailMenu == nil && mailPanel.mailHelpLink.isHidden, "Refresh hides help and keeps the list closed")
+        mailPanel.choose?(false)
+        try expect(help.superview == nil && mailMenu?.numberOfItems == 4 && refreshReads > 1 &&
+                   !mailPanel.mailSpinner.isHidden && mailPanel.mailFeedback.stringValue == searching && savedMail == nil,
+                   "Refresh must keep searching in the open menu when only known addresses come back")
+        try waitForUI("Refresh should offer help during continued search") { !mailPanel.mailHelpLink.isHidden }
+        try expect(!mailPanel.mailSpinner.isHidden && !mailPanel.mailHelpLink.isHidden &&
+                   mailMenu?.numberOfItems == 4 && mailOpens == 2 &&
+                   savedMail == nil && settings.senderProvider == .gmail,
+                   "Refresh offers help while still searching without replacing the sender or reopening Mail")
+        var openedAccounts = false
+        settings.openExternalURL = { url in openedAccounts = url == SetupScreen.internetAccountsURL; return openedAccounts }
+        if let mailMenu { mailMenu.menuDidClose(mailMenu) }
+        mailPanel.mailHelpLink.performClick(nil)
+        guard let instructions = mailPanel.mailHelp else { throw TestFailure(message: "Missing help for Internet Accounts") }
+        let previousReads = refreshReads
+        instructions.accountsLink.performClick(nil)
+        mailMenu = nil
+        try expect(openedAccounts && mailPanel.returnFromMail == nil && instructions.superview != nil,
+                   "Opening Internet Accounts keeps the instructions visible")
+        settings.windowDidBecomeKey(returnToSettings)
+        try waitForUI("Returning from Internet Accounts checks Mail in the background") { refreshReads > previousReads }
+        try expect(instructions.superview != nil && instructions.retry.isEnabled && !mailPanel.mailSpinner.isHidden &&
+                   savedMail == nil && mailMenu == nil, "Keep instructions visible until Mail syncs")
+        mailAddresses.insert("added@example.org",at:0)
+        try waitForUI("New Mail account closes help without pressing Refresh") { savedMail != nil }
+        try expect(instructions.superview == nil && mailMenu == nil && mailPanel.mailSpinner.isHidden &&
+                   mailPanel.superview == nil && savedMail == "added@example.org" && settings.senderProvider == .mail,
+                   "Settings select the only new Mail sender without reopening the menu")
+        let simultaneous = settings.senderAddressMenu(accounts:both, newMail:Set(both))
+        let badges = simultaneous.items.prefix(4).map { item in
+            item.view?.subviews.contains { ($0 as? NSTextField)?.stringValue == localized("Новый","New") } == true
+        }
+        try expect(badges == [false,false,true,true], "Mark new addresses only on Mail rows")
+        settings.connectedGmailAccounts = { ["one@gmail.com"] }
+        settings.selectSenderFromMail("one@gmail.com")
+        let same = settings.senderAddressMenu(accounts:["one@gmail.com"])
+        try expect(same.items.prefix(2).map(\.state) == [.off,.on], "Only Mail checked")
+        same.performActionForItem(at:0)
+        try expect(settings.senderProvider == .gmail && SenderProvider.selected(for:"one@gmail.com",in:store) == .gmail, "Provider-only change persisted")
+        let again = settings.senderAddressMenu(accounts:["one@gmail.com"])
+        try expect(again.items.prefix(2).map(\.state) == [.on,.off], "Only Gmail checked")
+        guard let mailButton = again.items[1].view?.subviews.compactMap({$0 as? NSButton}).first else { throw TestFailure(message:"Missing Mail row") }
+        mailButton.performClick(nil)
+        try expect(settings.senderProvider == .mail && SenderProvider.selected(for:"one@gmail.com",in:store) == .mail, "Same-address Mail click persists independently")
+        let senderProgress = SetupProgress(store:store)
+        senderProgress.save(.sender)
+        wizard.beginSetup(senderProgress)
+        guard let step = wizard.setupScreen, step.page == .sender else { throw TestFailure(message:"Missing sender step") }
+        try expect(!step.primary.isHidden && !step.primary.isEnabled && !step.stepLabel.isHidden, "Visible inactive Continue before connection")
+        let hit = step.hitTest(NSPoint(x:step.primary.frame.midX,y:step.primary.frame.midY))
+        try expect(hit === step.primary, "Provider panel does not cover Continue")
+        step.advance?()
+        try expect(wizard.setupScreen === step, "Cannot advance without sender")
+        try GoogleLogin.requireSendPermission("openid https://www.googleapis.com/auth/gmail.send email")
+        for scope: String? in [nil, "", "openid email", "openid https://www.googleapis.com/auth/gmail.send.other"] {
+            do {
+                try GoogleLogin.requireSendPermission(scope)
+                throw TestFailure(message:"Unexpected send permission")
+            } catch let error as GmailError {
+                let alert = GmailPermissionOverlay(error:error,bounds:step.bounds)
+                try expect((alert != nil) == !(scope ?? "").isEmpty, "Only explicit missing send scope shows example")
+            }
+        }
+        for error in [GmailError.browserTimeout, .login, .storage, .rejected] {
+            try expect(GmailPermissionOverlay(error:error,bounds:step.bounds) == nil, "No permission example for unrelated errors")
+        }
+        let host = NSView(frame: NSRect(x:0,y:0,width:488,height:498))
+        var retries = 0
+        for action in 0...2 {
+            guard let overlay = GmailPermissionOverlay(error:GmailError.missingSendPermission,bounds:host.bounds) else {
+                throw TestFailure(message:"Missing Gmail dialog")
+            }
+            overlay.onRetry = { retries += 1 }
+            overlay.present(in:host)
+            let labels = overlay.subviews.first?.subviews.compactMap { $0 as? NSTextField } ?? []
+            try expect(labels.contains { $0.stringValue == localized("Разрешение не получено","Permission not granted") }, "Permission title")
+            guard let explanation = labels.first(where: { $0.stringValue.contains(localized("Drop2Read отправку писем от твоего имени", "Drop2Read to send email on your behalf")) }) else { throw TestFailure(message:"Missing Gmail permission explanation") }
+            try expect(explanation.cell!.cellSize(forBounds: NSRect(x:0,y:0,width:explanation.bounds.width,height:500)).height <= explanation.bounds.height, "Permission explanation fits")
+            let example = overlay.subviews.first?.subviews.first { $0.identifier?.rawValue == "GmailPermissionExample" }
+            guard let caption = example?.subviews.first as? NSTextField else { throw TestFailure(message:"Missing checkbox illustration") }
+            try expect(caption.intrinsicContentSize.width <= caption.frame.width && example?.frame.height == 92, "Full permission fits below arrow")
+            [overlay.cancel,overlay.close,overlay.retry][action].performClick(nil)
+            try expect(host.subviews.isEmpty && retries == (action == 2 ? 1 : 0), "Dismiss or retry once")
+        }
+        let gmailAddresses = ["one@gmail.com", "two@gmail.com", "ONE@gmail.com"]
+        wizard.connectedGmailAccounts = { gmailAddresses }
+        var gmailMenu: AddressMenu?
+        wizard.presentSetupSenderMenu = { menu, _, _ in gmailMenu = menu }
+        for index in [0, 1] {
+            guard let provider = step.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                throw TestFailure(message:"Missing Gmail card")
+            }
+            gmailMenu = nil
+            provider.choose?(true)
+            guard let menu = gmailMenu else { throw TestFailure(message:"Missing saved Gmail menu") }
+            try expect(menu.items.map(\.title).prefix(2).elementsEqual(gmailAddresses.prefix(2)) && menu.numberOfItems == 4,
+                       "Unique Gmail accounts, divider and add")
+            try expect(provider.login == nil && step.primary.isEnabled == (index == 1), "Opening menu preserves selection without login")
+            if index == 1 { try expect(menu.items[0].state == .on, "Current Gmail checked") }
+            menu.performActionForItem(at:index)
+            try expect(provider.login == nil && step.picker?.verifiedAddress == gmailAddresses[index] &&
+                       step.primary.isEnabled && wizard.setupScreen === step, "Reuse Gmail without OAuth or auto-advance")
+        }
+        let chooser = ProviderPanel(height:410,setup:true)
+        var connections = 0
+        for accounts in [[], gmailAddresses] {
+            chooser.chooseGmail(accounts:accounts, current:"", present:{ menu,_,_ in
+                menu.performActionForItem(at:menu.numberOfItems-1)
+            }, select:{ _ in connections = -100 }, connect:{ connections += 1 })
+        }
+        try expect(connections == 2, "First login and explicit Add both start authorization")
+        wizard.loadAccounts = { ["first@example.com","second@example.com"] }
+        wizard.presentSetupSenderMenu = { menu,_,_ in mailMenu = menu }
+        for address in ["first@example.com","second@example.com"] {
+            mailMenu = nil
+            if let current = step.subviews.compactMap({$0 as? ProviderPanel}).first {
+                current.choose?(false)
+            }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+            guard let menu = mailMenu, let index = menu.items.firstIndex(where: { $0.title == address }) else { throw TestFailure(message:"Mail menu missing in setup") }
+            menu.performActionForItem(at:index)
+            let panels = step.subviews.compactMap { $0 as? ProviderPanel }
+            try expect(wizard.setupScreen === step && step.primary.isEnabled && !step.primary.isHidden && panels.count == 1, "Selection waits for Continue")
+            try expect(panels.first?.subviews.compactMap { $0 as? ProviderCard }.first { $0.tag == 0 }?.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == address } == true, "Selected Mail sender visible")
+            let connected = ProviderPanel(height:410,setup:true,selectedAddress:address,googleSelected:true)
+            try expect(connected.subviews.compactMap { $0 as? ProviderCard }.first { $0.tag == 1 }?.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == address } == true, "Selected Gmail sender visible")
+            for (panel, tag) in [(panels[0], 0), (connected, 1)] {
+                let cards = panel.subviews.compactMap { $0 as? ProviderCard }
+                try expect(cards.count == 2, "Both providers available")
+                for card in cards {
+                    card.setHovered(true)
+                    card.setHovered(false)
+                    try expect((card.layer?.backgroundColor != nil) == (card.tag == tag) &&
+                               card.layer?.borderWidth == (card.tag == tag ? 2 : 1),
+                               "Only selected provider stays highlighted for the same email")
+                }
+            }
+        }
+        guard let addInWizard = mailMenu else { throw TestFailure(message:"No Mail menu in setup") }
+        // Open a fresh menu on the current panel, then return from Mail with a new sender.
+        try expect(addInWizard.numberOfItems > 0, "Previous Mail menu displayed")
+        let currentPanel = step.subviews.compactMap { $0 as? ProviderPanel }.first
+        wizard.openExternalURL = { $0.lastPathComponent == "Mail.app" }
+        currentPanel?.choose?(false)
+        RunLoop.current.run(until:Date().addingTimeInterval(0.06))
+        if let menu = mailMenu { menu.performActionForItem(at:menu.numberOfItems-1) }
+        mailMenu = nil
+        wizard.loadAccounts = { ["first@example.com","second@example.com","added@example.com"] }
+        wizard.windowDidBecomeKey(Notification(name:NSWindow.didBecomeKeyNotification,object:wizard.window))
+        RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        try expect(step.picker?.verifiedAddress == "added@example.com" && wizard.senderProvider == .mail &&
+                   step.primary.isEnabled && wizard.setupScreen === step && mailMenu == nil,
+                   "Selecting a new Mail sender still waits for Continue")
+        step.advance?()
+        try expect(wizard.setupScreen?.page == .amazon, "Manual confirmation advances to Amazon")
+        try expect(wizard.setupScreen?.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("added@example.com") } == true, "Last selected sender reaches Amazon")
+        wizard.setupScreen?.back?()
+        try expect(wizard.setupScreen?.primary.isEnabled == true && wizard.setupScreen?.picker?.verifiedAddress == "added@example.com", "Back retains verified sender")
+        var loginCalls = 0
+        wizard.authorizeSetupGmail = { _,_ in
+            loginCalls += 1
+            if loginCalls == 1 { throw GmailError.browserTimeout }
+            if loginCalls == 2 { throw GmailError.missingSendPermission }
+            return "added@example.com"
+        }
+        wizard.connectedGmailAccounts = { [] }
+        wizard.setupScreen?.subviews.compactMap { $0 as? ProviderPanel }.first?.choose?(true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        guard let sender = wizard.setupScreen, let retry = sender.subviews.compactMap({ $0 as? ProviderPanel }).first else { throw TestFailure(message:"Missing sender") }
+        try expect(sender.page == .sender && loginCalls == 1 && retry.feedback.stringValue == ProviderPanel.loginErrorText(GmailError.browserTimeout), "Timeout stays on sender")
+        retry.choose?(true)
+        try expect(!sender.primary.isEnabled, "Wait for Google")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        guard let dialog = retry.permissionOverlay else { throw TestFailure(message:"Missing inline dialog") }
+        wizard.connectedGmailAccounts = { gmailAddresses }
+        dialog.retry.performClick(nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        try expect(wizard.senderProvider == .gmail && loginCalls == 3 && wizard.setupScreen === sender && sender.primary.isEnabled && sender.picker?.verifiedAddress == "added@example.com", "Connected on step two")
+        sender.advance?()
+        try expect(wizard.setupScreen?.page == .amazon && wizard.setupScreen?.progressBar?.target == 3 && wizard.setupScreen?.progressBar?.count == 4, "Amazon is third")
+        wizard.setupScreen?.back?()
+        wizard.connectedGmailAccounts = { gmailAddresses }
+        wizard.presentSetupSenderMenu = { menu,_,_ in menu.performActionForItem(at:menu.numberOfItems-1) }
+        wizard.setupScreen?.subviews.compactMap { $0 as? ProviderPanel }.first?.choose?(true)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        try expect(loginCalls == 4 && wizard.setupScreen?.page == .sender, "Add stays on sender")
+        wizard.presentSetupSenderMenu = { menu,_,_ in menu.performActionForItem(at:0) }
+        wizard.setupScreen?.subviews.compactMap { $0 as? ProviderPanel }.first?.choose?(true)
+        wizard.setupScreen?.advance?()
+        try expect(wizard.setupScreen?.page == .amazon && wizard.setupScreen?.progressBar?.count == 4 &&
+                   wizard.setupScreen?.progressBar?.target == 3 && loginCalls == 4, "Saved Gmail skips authorization")
+        let panel = ProviderPanel(height:410,setup:false)
+        try expect(panel.feedback.stringValue == localized("Отправка напрямую, без запуска «Почты».","Send directly without opening Mail.") && panel.feedback.intrinsicContentSize.width <= panel.feedback.frame.width, "Gmail description fits")
+        let cards = panel.subviews.compactMap { $0 as? NSButton }.filter { $0.frame.height == 68 }
+        try expect(cards.count == 2,"Two sender choices")
+        try expect(cards.allSatisfy { $0 is ProviderCard }, "Interactive sender cards")
+        let gmailCard = cards[0] as! ProviderCard
+        gmailCard.setHovered(true)
+        try expect(gmailCard.layer?.backgroundColor != nil, "Hover highlights the card")
+        panel.busy(true)
+        try expect(gmailCard.layer?.backgroundColor == nil, "No hover during login")
+        panel.busy(false)
+        gmailCard.setHovered(false)
+        try expect(gmailCard.layer?.backgroundColor == nil, "Hover clears on exit")
+        let pill = gmailCard.subviews.first { $0.layer?.cornerRadius == 9 }
+        try expect(pill?.frame.midY == 22 && abs((pill?.subviews.first?.frame.midY ?? 0)-9) <= 0.5, "Centered Gmail badge")
+        let oldLanguage = AppLanguage.current
+        defer { AppLanguage.current = oldLanguage }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            let connected = ProviderPanel(height:410,setup:true,selectedAddress:"one@gmail.com",googleSelected:true)
+            try expect(connected.gmailBadge.stringValue == localized("✓ Подключено","✓ Connected") &&
+                       connected.feedback.stringValue == "one@gmail.com" && !connected.gmailArrow.isHidden &&
+                       connected.spinner.isHidden, "Connected badge, address and change arrow")
+            let login = ProviderPanel(height:410,setup:true)
+            try expect(login.feedback.intrinsicContentSize.width <= login.feedback.frame.width, "Localized Gmail description fits")
+            try expect(login.gmailBadge.stringValue == localized("Рекомендуем","Recommended"), "Recommendation before login")
+            try expect(login.mailBadge.superview?.isHidden == true && login.mailSpinner.isHidden, "Mail starts without a badge")
+            let mail = ProviderPanel(height:330,setup:true,selectedAddress:"saved@example.org")
+            let searchMenu = AddressMenu(addresses:["saved@example.org"],currentAddress:"saved@example.org",select:{ _ in })
+            mail.startMailSearch(searchMenu, until: .now + .seconds(10)) {}
+            try expect(mail.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…") &&
+                       !mail.mailSpinner.isHidden, "Search temporarily replaces the connected badge")
+            searchMenu.menuDidClose(searchMenu)
+            try expect(mail.mailSpinner.isHidden && mail.mailFeedback.stringValue == "saved@example.org" &&
+                       mail.mailBadge.stringValue == localized("✓ Подключено","✓ Connected") &&
+                       mail.mailBadge.superview?.isHidden == false, "Restore the connected Mail address after dismissal")
+            let pending = ProviderPanel(height:410,setup:true)
+            pending.mailStatus("Mail",loading:true)
+            try expect(pending.mailBadge.stringValue == localized("Подключаем…","Connecting…") && !pending.mailSpinner.isHidden && pending.spinner.isHidden, "Only Mail shows connection progress")
+
+            for sample in [connected, login, ProviderPanel(height:410,setup:true,selectedAddress:"a@example.com")] {
+                for card in sample.subviews.compactMap({ $0 as? ProviderCard }) {
+                    let labels = card.subviews.compactMap { $0 as? NSTextField }
+                    let heading = labels[0].frame
+                    let titleWidth = ceil(labels[0].intrinsicContentSize.width)
+                    try expect(heading.width >= titleWidth + 4, "Provider heading has room for final glyph")
+                    try expect(labels[1].frame.minY - heading.maxY == 6, "Sender rows have breathing room")
+                    if let tag = card.subviews.first(where: { !$0.isHidden && $0.layer?.cornerRadius == 9 }) {
+                        let label = tag.subviews.first as? NSTextField
+                        let recommended = label?.stringValue == localized("Рекомендуем","Recommended")
+                        if !recommended {
+                            try expect(label?.stringValue == localized("✓ Подключено", "✓ Connected") &&
+                                       labels[1].textColor == .labelColor, "Checked status and primary sender address color")
+                        }
+                        try expect((tag.layer?.backgroundColor != nil) == recommended &&
+                                   label?.font?.pointSize == (recommended ? 11 : 12) &&
+                                   label?.frame.minX == (recommended ? 7 : 0), "Only recommendations have a pill")
+                        try expect(tag.frame.minX - heading.minX - titleWidth == 12 && tag.frame.midY == heading.midY &&
+                                   tag.frame.maxX < 398, "Provider badge spacing and alignment")
+                    }
+                }
+            }
+            let hint = localized("Заверши вход в браузере.","Finish signing in on the Google tab.")
+            login.showFeedback(hint)
+            try expect(login.gmailBadge.font?.pointSize == 12 && login.gmailBadge.superview?.layer?.backgroundColor == nil &&
+                       login.gmailBadge.textColor?.usingColorSpace(.sRGB) == KindleTheme.current.emphasis.usingColorSpace(.sRGB), "Plain connecting status")
+            try expect(login.feedback.superview is ProviderCard && !login.gmailArrow.isHidden && !login.spinner.isHidden &&
+                       login.feedback.textColor == .labelColor && login.gmailBadge.stringValue == localized("Подключаем…","Connecting…"),
+                       "Browser hint and spinner inside Gmail")
+            let card = login.feedback.superview as? ProviderCard
+            card?.isEnabled = false
+            card?.setHovered(false)
+            try expect(card?.layer?.backgroundColor != nil && login.feedback.font == NSFont.systemFont(ofSize:13),
+                       "Waiting tint persists without hover and browser hint uses regular font")
+            login.showLoginError(GmailError.browserTimeout)
+            try expect(login.feedback.stringValue == localized("Время ожидания истекло. Попробуй ещё раз.", "Sign-in timed out. Try again.") &&
+                       login.feedback.intrinsicContentSize.width <= login.feedback.frame.width && card?.layer?.backgroundColor == nil &&
+                       login.spinner.isHidden, "Timeout clears tint and shows retry hint")
+            login.showLoginError(GmailError.login)
+            try expect(login.feedback.stringValue == localized("Не удалось подключить Gmail. Нажми ещё раз.", "Couldn’t connect Gmail. Click to try again."), "Other errors stay distinct")
+            try expect(login.gmailBadge.font?.pointSize == 12 && login.gmailBadge.superview?.layer?.backgroundColor == nil &&
+                       login.gmailBadge.textColor == .systemRed, "Plain red error status")
+            try expect(login.spinner.isHidden && !login.gmailArrow.isHidden && login.feedback.textColor == .systemRed &&
+                       login.feedback.intrinsicContentSize.width <= login.feedback.frame.width, "Inline error fits and restores arrow")
+            login.showFeedback(hint)
+            try expect(!login.spinner.isHidden && login.feedback.textColor == .labelColor, "Retry clears error")
+            login.spinner.stopAnimation(nil)
+        }
+        AppLanguage.current = oldLanguage
+        func response(_ code:Int) -> HTTPURLResponse {
+            HTTPURLResponse(url:URL(string:"https://example.invalid")!,statusCode:code,httpVersion:nil,headerFields:nil)!
+        }
+        try GmailClient.validate(Data(#"{"id":"123"}"#.utf8),response(200))
+        try expectRejected { try GmailClient.validate(Data("{}".utf8),response(200)) }
+        try expectRejected { try GmailClient.validate(Data(),response(403)) }
+        try expectRejected { try GmailClient.validate(Data(),response(503)) }
+        let books = try (1...26).map { try makeFile(directory,name:"book-\($0).pdf") }
+        let split = KindleSelection.plan(for:books)
+        try expect(split.batches.map { $0.count } == [25,1],"Gmail split")
+        for batch in split.batches {
+            _ = try GmailMessage.raw(sender:"a@gmail.com",recipient:"b@kindle.com",files:batch)
+        }
+        try expectRejected { _ = try GmailMessage.raw(sender:"a@gmail.com",recipient:"b@kindle.com",files:books) }
+        let raw = try GmailMessage.raw(sender:"a@gmail.com",recipient:"b@kindle.com",files:[pdf])
+        var encoded = raw.replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")
+        while encoded.count % 4 != 0 { encoded += "=" }
+        let message = String(decoding:Data(base64Encoded:encoded) ?? Data(),as:UTF8.self)
+        try expect(message.contains("To: b@kindle.com") && message.contains("application/pdf") && message.contains("%20") && message.contains("AAAA"),"Gmail MIME")
+        try expectRejected { _ = try GmailMessage.raw(sender:"a@gmail.com\r\nBcc:x",recipient:"b@kindle.com",files:[pdf]) }
+        try expectRejected { _ = try GmailMessage.raw(sender:"a@gmail.com",recipient:"b@example.com",files:[pdf]) }
+        for language in AppLanguage.allCases {
+            let response = GoogleLogin.returnPage(language:language,resources:URL(fileURLWithPath:"docs",isDirectory:true))
+            let parts = String(decoding:response,as:UTF8.self).components(separatedBy:"\r\n\r\n")
+            try expect(parts.count == 2 && parts[0].contains("Content-Length: \(parts[1].utf8.count)") &&
+                       parts[0].contains("Cache-Control: no-store") && parts[0].contains("default-src 'none'"), "Private local HTML")
+            try expect(parts[1].contains("grid-template-rows:1fr auto 1fr") &&
+                       parts[1].contains("main{grid-row:2;padding:20px}") &&
+                       parts[1].contains("footer{grid-row:3;position:relative}") &&
+                       parts[1].contains(".hills{position:absolute;bottom:0;"),
+                       "Center the Google return message in the viewport independently of the hill height")
+            try expect(parts[1].contains(language.text("Вернись в Drop2Read","Return to Drop2Read")) &&
+                       parts[1].contains("data:image/png;base64,") && parts[1].contains("data:image/svg+xml;base64,") &&
+                       !parts[1].contains("https:") && !parts[1].contains("<script"), "Localized self-contained Google return page")
+        }
+        try expectRejected { _ = try GoogleLogin.callback("/?state=bad&code=x",state:"good") }
+        let code = try GoogleLogin.callback("/?state=good&code=a%2Bb",state:"good")
+        try expect(code == "a+b" && GmailClient.form(["code":code]) == "code=a%2Bb","OAuth callback")
+        try expect(GmailAccounts.merged(["a@gmail.com"],["A@gmail.com","b@icloud.com"]) == ["a@gmail.com","b@icloud.com"],"Gmail priority")
+    }
+
     static func main() throws {
         NSApplication.shared.appearance = NSAppearance(named: .aqua)
         let cases: [(String, (URL) throws -> Void)] = [
+            ("Gmail flight sound and independent settings", gmailSound),
+            ("Gmail MIME, OAuth, sender priority", gmail),
             ("Онбординг RU/EN, прогресс и повторная настройка", setupFlow),
             ("Выбор отправителя и доступность кнопки Продолжить RU/EN", senderContinue),
             ("Автофокус и смена языка без скачков", setupLanguageAndFocus),
@@ -948,9 +1449,29 @@ struct KindleTests {
             ("Переход с финала без смещения шапки", settingsRevealLayout),
             ("Запрос обновлений через пять секунд после настройки", updatePromptTiming),
             ("Отложенный запрос обновлений после закрытия мастера", deferredFinderPrompt),
+            ("Выбор Gmail во время входа в браузере", pendingSenderChoice),
+            ("Переход в Почту во время входа в Google", mailDuringGoogleLogin),
+            ("Повторный вход после закрытия вкладки Google", restartGoogleLogin),
+            ("Закрытие подсказки Gmail без повторного входа", dismissGmailPermission),
+            ("Повторные попытки, отказ в доступе и смена способа отправки", senderRecovery),
+            ("255 добавлений и выбор из 510 отправителей", manySenders),
+            ("Поиск адреса без обратного отсчёта RU/EN", mailCardSearchStatus),
+            ("Возврат из Почты после окончания поиска", lateMailAddition),
+            ("Закрытие меню при поиске адреса", interruptedMailSearch),
+            ("Почта на переднем плане только при добавлении аккаунта", mailSetupActivation),
+            ("Завершение фоновой Почты после последнего запроса адресов", mailLookupCleanup),
+            ("Переход в Почту или отправка отменяют завершение после поиска", mailLookupTakeover),
+            ("Ссылка внутри карточки Почты во время поиска RU/EN", missingMailHelp),
+            ("Новый адрес после появления подсказки без возврата в окно", mailAfterHelpDelay),
+            ("Автовыбор после открытия и закрытия подсказки Почты", mailAfterOpeningHelp),
+            ("Подсказка при переключении между окнами Почты и Drop2Read", mailHelpAcrossWindows),
+            ("Ошибка расширения Finder и повторное включение", finderExtensionAlert),
+            ("Контраст основной кнопки мастера в тёмной теме", wizardButtonContrast),
+            ("Сохранённый адрес и способ отправки при повторе мастера", savedWizardSender),
             ("Все шаги при ручном повторе, фокус Finder и выход", manualSetupReview),
             ("Рамки полей после анимации шага", setupFieldBorders),
             ("Подтверждение и отмена отложенной отправки", onboarding),
+            ("Удалённый отправитель при отправке из Finder RU/EN", missingSenderRecovery),
             ("Смена оформления, серые значки и центровка языков", systemAppearance),
             ("Сообщения о сбоях и частичной отправке RU/EN", sendNotices),
             ("Повторная проверка после выбора в Finder", recheckAfterFinder),
@@ -979,7 +1500,7 @@ struct KindleTests {
             ("Скользящий лимит истории по файлам и чтение старого архива", historyFileLimit),
             ("Совместимость группировки старых записей", groupedHistory),
             ("Порядок файлов, повторы и обновление статуса письма", historyFileOrder),
-            ("Системный фон подсказок в активном оформлении", systemHelpBackground),
+            ("Контраст подсказок и разрешения Gmail при смене оформления", systemHelpBackground),
             ("Проверка расположена под полем отправителя", settingsLayout),
             ("Матча при любом прежнем выборе без перезаписи настроек", matchaOnly),
             ("Смена языка сохраняет активное окно", languageWindowFocus),
@@ -987,6 +1508,7 @@ struct KindleTests {
             ("Центрирование адресов при просмотре и редактировании", addressAlignment),
             ("Искра в центре экрана в активном оформлении и на панели Finder", sparkIcon),
             ("Пять искр и отсутствие переключателя шапки на двух языках", headerIconLayout),
+            ("Политика до ввода адреса, в мастере и настройках RU/EN", privacyLink),
             ("Инструкция открывается из настроек на двух ширинах", guideDialog),
             ("Подключение отправителя и ошибки под адресными полями", senderConnectionFeedback),
             ("Ошибка отправителя исчезает, когда адрес снова доступен", senderConnectionRestoration),
@@ -1086,6 +1608,1223 @@ struct KindleTests {
         }
     }
 
+    private static func pendingSenderChoice(_ directory: URL) throws {
+        let originalLanguage = AppLanguage.current
+        defer { AppLanguage.current = originalLanguage }
+        for setup in [true, false] {
+            AppLanguage.current = setup ? .english : .russian
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+            let saved = ["first@gmail.com", "second@gmail.com"]
+            let c = KindleSettingsWindow(readers: .init(devices:[reader], defaultID:reader.id),
+                senderAddress: saved[0], closesMail: false, initialProvider: .gmail,
+                googleClient: GmailClient(config:.init(client_id:"test", client_secret:"test"), session:.shared))
+            defer { c.close() }
+            c.connectedGmailAccounts = { saved }
+            var selection: [String] = []
+            var presented: AddressMenu?
+            var loginCount = 0
+            var complete: CheckedContinuation<String, Never>?
+            c.authorizeSetupGmail = { _,_ in
+                loginCount += 1
+                return await withCheckedContinuation { complete = $0 }
+            }
+            c.onSaveSender = { address,_ in selection.append(address) }
+            c.presentSetupSenderMenu = { menu,_,_ in presented = menu }
+            if setup {
+                let progress = SetupProgress(store: store)
+                progress.save(.sender)
+                c.beginSetup(progress)
+            } else {
+                let menu = c.senderAddressMenu(accounts: [])
+                menu.performActionForItem(at: menu.numberOfItems - 1)
+            }
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first,
+                  let gmail = panel.feedback.superview as? ProviderCard else { throw TestFailure(message: "Missing Gmail panel") }
+            panel.choose?(true)
+            if setup, let menu = presented { menu.performActionForItem(at: menu.numberOfItems - 1) }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            guard let pending = complete, let login = panel.login else { throw TestFailure(message: "No pending sign-in") }
+            try expect(panel.feedback.stringValue == localized("Заверши вход в браузере.", "Finish signing in on the Google tab.") &&
+                       panel.feedback.intrinsicContentSize.width <= panel.feedback.frame.width, "Localized browser hint fits the Gmail card")
+            let task = panel.task
+            presented = nil
+            gmail.performClick(nil)
+            let firstMenu = presented
+            let canSwitch = gmail.isEnabled && !panel.gmailArrow.isHidden && !panel.spinner.isHidden &&
+                panel.spinner.frame.maxX < panel.gmailArrow.frame.minX && firstMenu?.items.map(\.title) == saved + ["", localized("Добавить аккаунт Gmail", "Add Gmail account")]
+            presented = nil
+            if let firstMenu { firstMenu.menuDidClose(firstMenu) }
+            gmail.performClick(nil)
+            let stillPending = panel.login === login && task?.isCancelled == false && loginCount == 1
+            presented?.performActionForItem(at: 1)
+            pending.resume(returning: "late@gmail.com")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+            try expect(canSwitch && stillPending && presented !== firstMenu, "Saved Gmail menu remains usable without starting another login")
+            try expect(task?.isCancelled == true && panel.login == nil && selection == [saved[1]] &&
+                       c.senderProvider == .gmail && (!setup || c.setupScreen?.primary.isEnabled == true),
+                       "Manual Gmail choice wins even if a cancelled browser login completes late")
+        }
+    }
+
+    private static func restartGoogleLogin(_ directory: URL) throws {
+        for (setup, hasSaved) in [(true,true), (true,false), (false,true), (false,false)] {
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName:suite)!
+            defer { store.removePersistentDomain(forName:suite) }
+            let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+            let saved = "existing@example.org"
+            let c = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+                senderAddress:hasSaved ? saved : "", closesMail:false, initialProvider:.gmail,
+                googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+            defer { c.close() }
+            c.connectedGmailAccounts = { hasSaved ? [saved] : [] }
+            var replies = [CheckedContinuation<String, Never>]()
+            defer { for reply in replies { reply.resume(returning:"discarded@example.org") } }
+            c.authorizeSetupGmail = { _,_ in await withCheckedContinuation { replies.append($0) } }
+            var changes = [String]()
+            c.onSaveSender = { address,_ in changes.append(address) }
+            var presented: AddressMenu?
+            c.presentSetupSenderMenu = { menu,_,_ in presented = menu }
+            if setup {
+                let progress = SetupProgress(store:store)
+                progress.save(.sender)
+                c.beginSetup(progress)
+            } else {
+                let root = c.senderAddressMenu(accounts:[])
+                root.performActionForItem(at:root.numberOfItems-1)
+            }
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first,
+                  let gmail = panel.feedback.superview as? ProviderCard else { throw TestFailure(message:"Missing Gmail card") }
+            func add() throws {
+                presented = nil
+                gmail.performClick(nil)
+                if let menu = presented {
+                    try expect(menu.items.last?.title == localized("Добавить аккаунт Gmail","Add Gmail account"),
+                               "Add Gmail must remain available while waiting for the browser")
+                    menu.performActionForItem(at:menu.numberOfItems-1)
+                }
+            }
+            try add()
+            try waitForUI("First sign-in") { replies.count == 1 }
+            let first = panel.task
+            try add()
+            try waitForUI("Retry after closing browser tab") { replies.count == 2 }
+            let second = panel.login
+            replies.removeFirst().resume(returning:"stale@example.org")
+            RunLoop.current.run(until:Date().addingTimeInterval(0.06))
+            try expect(first?.isCancelled == true && second != nil && panel.login === second &&
+                       !panel.spinner.isHidden && changes.isEmpty, "Ignore a late reply from the abandoned tab")
+            replies.removeFirst().resume(returning:"new@example.org")
+            try waitForUI("Accept the new Google sign-in") { changes == ["new@example.org"] }
+            try expect(c.senderProvider == .gmail && panel.login == nil &&
+                       (!setup || c.setupScreen?.primary.isEnabled == true), "Only the new sign-in is saved")
+        }
+    }
+
+    private static func mailDuringGoogleLogin(_ directory: URL) throws {
+        for initial in [SenderProvider.mail, .gmail, nil] {
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName:suite)!
+            defer { store.removePersistentDomain(forName:suite) }
+            let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+            let saved = "first@example.org"
+            let next = "second@example.org"
+            let c = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+                senderAddress:initial == nil ? "" : saved, closesMail:false, initialProvider:initial ?? .mail,
+                googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+            defer { c.close() }
+            c.connectedGmailAccounts = { initial == nil ? [] : [saved] }
+            c.loadAccounts = { [saved, next] }
+            c.openExternalURL = { _ in false }
+            var changes = [String]()
+            c.onSaveSender = { address,_ in changes.append(address) }
+            var menu: AddressMenu?
+            c.presentSetupSenderMenu = { value,_,_ in menu = value }
+            var reply: CheckedContinuation<String, Never>?
+            c.authorizeSetupGmail = { _,_ in await withCheckedContinuation { reply = $0 } }
+            defer { reply?.resume(returning:"late@example.org") }
+            let progress = SetupProgress(store:store)
+            progress.save(.sender)
+            c.beginSetup(progress)
+            guard let step = c.setupScreen,
+                  let panel = step.subviews.compactMap({$0 as? ProviderPanel}).first,
+                  let mail = panel.mailFeedback.superview as? ProviderCard else {
+                throw TestFailure(message:"Missing Mail card")
+            }
+            let gmailDetail = panel.feedback.stringValue
+            panel.choose?(true)
+            if let menu { menu.performActionForItem(at:menu.numberOfItems-1) }
+            menu = nil
+            try waitForUI("Google sign-in started") { reply != nil }
+            let task = panel.task
+            try expect(mail.isEnabled && !step.primary.isEnabled, "Mail must be clickable while Google sign-in is pending")
+            mail.performClick(nil)
+            try waitForUI("Mail list opens during Google sign-in") { menu != nil }
+            try expect(menu?.items.prefix(2).map(\.title) == [saved,next] && panel.login == nil &&
+                       task?.isCancelled == true && panel.spinner.isHidden && panel.feedback.stringValue == gmailDetail &&
+                       changes.isEmpty && step.primary.isEnabled == (initial != nil),
+                       "Switching cancels only the pending login, restoring the previous choice")
+            if initial == .mail {
+                if let menu { menu.menuDidClose(menu) }
+                try expect(panel.mailFeedback.stringValue == saved && panel.mailBadge.superview?.isHidden == false,
+                           "Dismissing Mail keeps the existing address visible")
+                menu = nil
+                mail.performClick(nil)
+                try waitForUI("Reopen Mail menu") { menu != nil }
+            }
+            menu?.performActionForItem(at:1)
+            reply?.resume(returning:"late@example.org")
+            reply = nil
+            RunLoop.current.run(until:Date().addingTimeInterval(0.06))
+            try expect(changes == [next] && c.senderProvider == .mail && step.picker?.verifiedAddress == next &&
+                       step.primary.isEnabled && c.setupScreen === step,
+                       "A late Google result cannot replace the chosen Mail sender")
+        }
+    }
+
+    private static func waitForUI(_ reason: String, until ready: () -> Bool) throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() {
+            if ContinuousClock.now >= deadline { throw TestFailure(message: reason) }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.002))
+        }
+    }
+
+    private static func dismissGmailPermission(_ directory: URL) throws {
+        let language = AppLanguage.current
+        defer { AppLanguage.current = language }
+        let reader = KindleReader(name: "Test", address: "reader@kindle.com")
+        for (setup, saved) in [(true, nil), (true, SenderProvider.gmail), (true, .mail), (false, .gmail)] {
+            AppLanguage.current = saved == .gmail ? .english : .russian
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let email = saved == nil ? "" : "saved@example.org"
+            let c = KindleSettingsWindow(readers: .init(devices:[reader],defaultID:reader.id),
+                senderAddress: email, closesMail: false, initialProvider: saved ?? .mail,
+                googleClient: GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+            defer { c.close() }
+            c.window?.animationBehavior = .none
+            c.window?.setFrameOrigin(NSPoint(x:-9000,y:-8000))
+            c.connectedGmailAccounts = { saved == .gmail ? [email] : [] }
+            var attempts = 0
+            var saves = 0
+            c.authorizeSetupGmail = { _,_ in
+                attempts += 1
+                throw GmailError.missingSendPermission
+            }
+            c.onSaveSender = { _,_ in saves += 1 }
+            c.presentSetupSenderMenu = { menu,_,_ in menu.performActionForItem(at: menu.numberOfItems - 1) }
+            if setup {
+                let progress = SetupProgress(store: store)
+                progress.save(.sender)
+                c.beginSetup(progress)
+            } else {
+                let menu = c.senderAddressMenu(accounts: [])
+                menu.performActionForItem(at: menu.numberOfItems - 1)
+            }
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first,
+                  let card = panel.feedback.superview as? ProviderCard else {
+                throw TestFailure(message:"Missing Gmail card")
+            }
+            let detail = panel.feedback.stringValue
+            let badge = panel.gmailBadge.stringValue
+            let label = card.accessibilityLabel()
+            let tooltip = panel.feedback.toolTip
+            let selected = card.selectedProvider
+            let originalMail = panel.mailFeedback.stringValue
+            let verified = c.setupScreen?.picker?.verifiedAddress
+            for action in 1...3 {
+                panel.choose?(true)
+                try waitForUI("Expected missing Gmail permission dialog") { panel.permissionOverlay?.superview != nil }
+                guard let dialog = panel.permissionOverlay else { throw TestFailure(message: "Missing dialog") }
+                switch action {
+                case 1: dialog.close.performClick(nil)
+                case 2: dialog.cancel.performClick(nil)
+                default: dialog.cancelOperation(nil)
+                }
+                try expect(dialog.superview == nil && attempts == action && saves == 0 && panel.login == nil,
+                           "Dismissing the permission dialog must never retry or save")
+                try expect(panel.feedback.stringValue == detail && panel.gmailBadge.stringValue == badge &&
+                           panel.feedback.textColor != .systemRed && panel.gmailBadge.textColor != .systemRed &&
+                           panel.feedback.toolTip == tooltip && card.accessibilityLabel() == label &&
+                           !card.connecting && card.isEnabled && panel.spinner.isHidden && !panel.gmailArrow.isHidden,
+                           "Restore the idle Gmail card without a second error after dismissal \(action)")
+                try expect(card.selectedProvider == selected && panel.mailFeedback.stringValue == originalMail &&
+                           c.senderProvider == (saved ?? .mail) && c.setupScreen?.picker?.verifiedAddress == verified &&
+                           (!setup || c.setupScreen?.primary.isEnabled == (saved != nil)),
+                           "Preserve the previous sender and Continue state")
+            }
+        }
+    }
+
+    private static func senderRecovery(_ directory: URL) throws {
+        let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+        let c = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+            senderAddress:"saved@example.org", closesMail:false, initialProvider:.gmail,
+            googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+        defer { c.close() }
+        c.window?.setFrameOrigin(NSPoint(x:-9000,y:-8000))
+        c.window?.animationBehavior = .none
+        c.connectedGmailAccounts = { ["saved@example.org"] }
+        var changes = [String]()
+        c.onSaveSender = { address,_ in changes.append(address) }
+        var attempts = 0
+        c.authorizeSetupGmail = { _,_ in
+            attempts += 1
+            if attempts == 1 { throw GmailError.missingSendPermission }
+            if attempts == 2 { throw GmailError.browserTimeout }
+            return "next@example.org"
+        }
+        func add() throws -> ProviderPanel {
+            let root = c.senderAddressMenu(accounts: [])
+            root.performActionForItem(at: root.numberOfItems - 1)
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first else {
+                throw TestFailure(message:"Add must reopen provider choices")
+            }
+            return panel
+        }
+        let first = try add()
+        first.choose?(true)
+        try waitForUI("Missing permission should offer Retry") { first.permissionOverlay?.superview != nil }
+        first.permissionOverlay?.retry.performClick(nil)
+        try waitForUI("Retry timed out") { attempts == 2 && first.login == nil }
+        try expect(first.permissionOverlay?.superview == nil && first.spinner.isHidden && changes.isEmpty &&
+                   first.feedback.stringValue == ProviderPanel.loginErrorText(GmailError.browserTimeout),
+                   "Timeout must clear the permission prompt without changing the saved account")
+        guard let back = first.subviews.compactMap({$0 as? NSButton}).first(where: { !($0 is ProviderCard) }) else {
+            throw TestFailure(message:"Missing Back")
+        }
+        back.performClick(nil)
+        try expect(first.superview == nil && changes.isEmpty, "Back after an error leaves the sender unchanged")
+        // The permission overlay raised a window. Our simulated Mail round trip
+        // has no foreground app to give it key status, so use the offscreen menu presenter.
+        c.window?.orderOut(nil)
+        let second = try add()
+        var menu: AddressMenu?
+        c.presentSetupSenderMenu = { value,_,_ in menu = value }
+        c.openExternalURL = { $0.lastPathComponent == "Mail.app" }
+        var reads = 0
+        c.loadAccounts = {
+            reads += 1
+            if reads == 2 { throw MailAutomation.Failure(code:-1743,details:"Denied") }
+            return ["saved@example.org"]
+        }
+        second.choose?(false)
+        try waitForUI("Open Mail on Add") { second.returnFromMail != nil }
+        c.windowDidBecomeKey(Notification(name:NSWindow.didBecomeKeyNotification,object:c.window))
+        try expect(menu == nil, "No automatic menu before a failed lookup")
+        second.choose?(false)
+        try waitForUI("Surface Mail denial while the menu is open") { reads == 2 && second.liveMailMenu == nil }
+        try expect(menu != nil && second.mailSpinner.isHidden && second.mailFeedback.textColor == .systemRed &&
+                   second.searchBaseline == nil && changes.isEmpty, "Denied refresh must release the menu and stop the spinner")
+        menu = nil
+        second.choose?(false)
+        try waitForUI("Reopen Mail after denial") { second.returnFromMail != nil }
+        c.windowDidBecomeKey(Notification(name:NSWindow.didBecomeKeyNotification,object:c.window))
+        try expect(menu == nil, "Retrying Mail must also wait for a click")
+        second.choose?(false)
+        try waitForUI("Retry must open a new menu") { menu != nil && !second.mailSpinner.isHidden }
+        if let menu { menu.menuDidClose(menu) }
+        try expect(second.mailSpinner.isHidden && changes.isEmpty, "Dismissing the menu cancels only the lookup")
+        second.choose?(true)
+        try waitForUI("Switch back to Gmail and complete sign-in") { second.superview == nil }
+        try expect(attempts == 3 && changes == ["next@example.org"] && c.senderProvider == .gmail,
+                   "Only the final successful account is saved")
+    }
+
+    private static func manySenders(_ directory: URL) throws {
+        let reader = KindleReader(name:"Test",address:"reader@kindle.com")
+        let c = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),senderAddress:"",closesMail:false,
+            googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+        defer { c.close() }
+        c.window?.setFrameOrigin(NSPoint(x:-9000,y:-8000))
+        c.window?.animationBehavior = .none
+        let accounts = (1...255).map { "sender\($0)@example.org" }
+        var connected = [String]()
+        var saved = [String]()
+        c.connectedGmailAccounts = { connected }
+        c.onSaveSender = { address,_ in saved.append(address) }
+        c.authorizeSetupGmail = { _,_ in
+            let address = accounts[connected.count]
+            connected = GmailAccounts.merged([address], connected)
+            return address
+        }
+        for (index,address) in accounts.enumerated() {
+            try autoreleasepool {
+                let menu = c.senderAddressMenu(accounts: [])
+                let entries = menu.items.filter { $0.tag == 1 }
+                try expect(entries.count == index && entries.first?.title == connected.first &&
+                           entries.filter { $0.state == .on }.map(\.title) == Array(connected.prefix(1)) &&
+                           menu.items.last?.title == AddressMenu.addSenderTitle, "Incorrect menu before adding \(address)")
+                menu.performActionForItem(at: menu.numberOfItems - 1)
+                guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first else {
+                    throw TestFailure(message:"Cannot add \(address)")
+                }
+                panel.choose?(true)
+                try waitForUI("Did not finish adding \(address)") { panel.superview == nil }
+                try expect(saved.last == address && c.senderProvider == .gmail, "Wrong sender after adding \(address)")
+            }
+        }
+        try expect(saved == accounts, "Save every new account once, in order")
+        let mail = accounts + [accounts[0].uppercased()]
+        for index in [0, 254, 127] {
+            for method in [SenderProvider.mail, .gmail] {
+                let menu = c.senderAddressMenu(accounts: mail)
+                let rows = menu.items.filter { $0.title == accounts[index] }
+                try expect(menu.numberOfItems == 512 && rows.map(\.tag) == [1,0] &&
+                           menu.items.filter { $0.state == .on }.count == 1,
+                           "Keep both providers and deduplicate only within each provider")
+                let row = rows[method == .gmail ? 0 : 1]
+                menu.performActionForItem(at: menu.index(of:row))
+                let reopened = c.senderAddressMenu(accounts: mail)
+                let checks = reopened.items.filter { $0.state == .on }
+                try expect(checks.count == 1 && checks.first?.tag == row.tag && checks.first?.title == accounts[index] &&
+                           c.senderProvider == method && saved.last == accounts[index],
+                           "Reopen with exactly the chosen sender and method at \(index)")
+            }
+        }
+    }
+
+    private static func mailCardSearchStatus(_ directory: URL) throws {
+        let language = AppLanguage.current
+        defer { AppLanguage.current = language }
+        for locale in AppLanguage.allCases {
+            AppLanguage.current = locale
+            let panel = ProviderPanel(height: 410, setup: true, selectedAddress: "old@example.org")
+            let menu = AddressMenu(addresses: ["old@example.org"], currentAddress: "old@example.org", select: { _ in })
+            let rows = menu.items.map(\.title)
+            var expired = false
+            panel.startMailSearch(menu, until: .now + .seconds(10)) { expired = true }
+            guard let badge = panel.mailBadge.superview else { throw TestFailure(message: "Missing search badge") }
+            let searching = localized("Ищем новый адрес…", "Looking for a new address…")
+            try expect(panel.mailFeedback.stringValue == searching &&
+                       panel.mailBadge.stringValue == localized("Подключаем…", "Connecting…") &&
+                       panel.mailFeedback.intrinsicContentSize.width <= panel.mailFeedback.frame.width &&
+                       badge.frame.maxX < panel.mailSpinner.frame.minX && !panel.mailSpinner.isHidden,
+                       "Show the search hint and spinner without a countdown")
+            RunLoop.current.run(until: Date().addingTimeInterval(1.05))
+            try expect(panel.mailFeedback.stringValue == searching &&
+                       panel.mailFeedback.superview?.accessibilityLabel()?.hasSuffix(searching) == true &&
+                       panel.mailFeedback.toolTip == searching && !panel.mailSpinner.isHidden &&
+                       menu.items.map(\.title) == rows && !expired, "Keep the hint stable while waiting for Mail")
+            panel.finishMailSearch()
+            try expect(panel.mailFeedback.stringValue == "old@example.org" && panel.mailSpinner.isHidden,
+                       "Restore the connected sender immediately when discovery finishes")
+            panel.startMailSearch(menu, until: .now + .milliseconds(90)) { expired = true }
+            try expect(panel.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…"),
+                       "A short search shows the same hint without seconds")
+            panel.stopMailSearch()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            try expect(!expired && panel.mailSpinner.isHidden && panel.mailFeedback.stringValue == "old@example.org",
+                       "No stale timeout or countdown after cancelling a restarted search")
+        }
+    }
+
+    private static func mailAfterHelpDelay(_ directory: URL) throws {
+        try checkLateMailSender(.linkOnly)
+    }
+
+    private enum MailHelpAction { case linkOnly, keepOpen, close, openAfterTimeout, closeAfterTimeout, switchWindows }
+
+    private static func mailHelpAcrossWindows(_ directory: URL) throws {
+        try checkLateMailSender(.switchWindows)
+    }
+
+    private static func mailAfterOpeningHelp(_ directory: URL) throws {
+        for action in [MailHelpAction.keepOpen, .close, .openAfterTimeout, .closeAfterTimeout] {
+            try checkLateMailSender(action)
+        }
+    }
+
+    private static func checkLateMailSender(_ action: MailHelpAction) throws {
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+        let before = "saved@example.org"
+        let added = "added@example.org"
+        let c = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+            senderAddress: before, closesMail: false, initialProvider: .gmail,
+            googleClient: GmailClient(config: .init(client_id: "test", client_secret: "test"), session: .shared))
+        defer { c.close() }
+        try expect(c.mailHelpDelay == .seconds(10) && c.mailSearchLimit > .seconds(15),
+                   "Help after ten seconds must leave time for a late reply")
+        c.mailHelpDelay = .milliseconds(100)
+        c.mailSearchLimit = .milliseconds(action == .linkOnly ? 600 : 350)
+        c.mailRefreshInterval = .milliseconds(10)
+        c.connectedGmailAccounts = { [before] }
+        c.openExternalURL = { _ in true }
+        var accounts = [String]()
+        var selected = [String]()
+        var menus = 0
+        c.loadAccounts = { accounts }
+        c.onSaveSender = { address, _ in selected.append(address) }
+        c.presentSetupSenderMenu = { _,_,_ in menus += 1 }
+        let progress = SetupProgress(store: store)
+        progress.save(.sender)
+        c.beginSetup(progress)
+        guard let step = c.setupScreen,
+              let panel = step.subviews.compactMap({ $0 as? ProviderPanel }).first,
+              let card = panel.mailFeedback.superview else { throw TestFailure(message: "Missing Mail card") }
+        let initialFrame = card.frame
+        panel.choose?(false)
+        try waitForUI("Mail should open") { panel.returnFromMail != nil }
+        c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: c.window))
+        try expect(panel.mailHelpLink.isHidden && card.frame == initialFrame, "No premature help")
+        func switchBack() {
+            c.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: c.window))
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: c.window))
+        }
+        if action == .switchWindows {
+            let originalMenu = panel.liveMailMenu
+            switchBack()
+            try expect(originalMenu != nil && panel.liveMailMenu === originalMenu && panel.mailHelpLink.isHidden,
+                       "Returning before the hint must not restart its delay")
+        }
+        try waitForUI("Help should appear during the search") { !panel.mailHelpLink.isHidden }
+        try expect(!panel.mailSpinner.isHidden && panel.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…") &&
+                   card.frame.maxY == initialFrame.maxY && card.frame.height > initialFrame.height &&
+                   step.picker?.verifiedAddress == before && selected.isEmpty, "Keep searching under the original heading")
+        var help: MailAddressHelpOverlay?
+        if action == .switchWindows {
+            let search = panel.liveMailMenu
+            let expanded = card.frame
+            for _ in 1...4 {
+                switchBack()
+                try expect(panel.liveMailMenu === search && !panel.mailHelpLink.isHidden &&
+                           card.frame == expanded && !panel.mailSpinner.isHidden && menus == 0,
+                           "Focus changes keep the current search and hint")
+            }
+            try waitForUI("Search reaches its original deadline") { panel.mailResultsExpired }
+            switchBack()
+            try expect(!panel.mailHelpLink.isHidden && card.frame == expanded && !panel.mailSpinner.isHidden &&
+                       panel.liveMailMenu !== search && selected.isEmpty,
+                       "A late return resumes polling without hiding help or changing sender")
+        } else if action != .linkOnly {
+            if action == .openAfterTimeout {
+                try waitForUI("Initial search ended") { panel.mailResultsExpired }
+            }
+            panel.mailHelpLink.performClick(nil)
+            guard let overlay = panel.mailHelp, overlay.superview != nil else { throw TestFailure(message: "Missing help") }
+            help = overlay
+            try expect(!panel.mailSpinner.isHidden && panel.pendingMailAddition != nil,
+                       "Opening help must keep automatic selection active")
+            if action == .closeAfterTimeout {
+                try waitForUI("Search expired with instructions open") { panel.mailResultsExpired }
+            }
+            if action == .close || action == .closeAfterTimeout {
+                overlay.close.performClick(nil)
+                try expect(overlay.superview == nil && !panel.mailSpinner.isHidden,
+                           "Closing help must leave the lookup running")
+            }
+        }
+        // Simulate Mail syncing at 15 seconds, with all delays scaled down by 100.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        accounts = [added]
+        try waitForUI("Continued polling must pick the late address") { !selected.isEmpty }
+        try expect(selected == [added] && c.senderProvider == .mail && step.picker?.verifiedAddress == added &&
+                   panel.mailHelpLink.isHidden && panel.mailSpinner.isHidden && card.frame == initialFrame &&
+                   step.primary.isEnabled && menus == 0 && help?.superview == nil,
+                   "Select once and remove help without another click or window activation")
+    }
+
+    private static func lateMailAddition(_ directory: URL) throws {
+        enum Return { case single, multiple, manual, changeMind }
+        for scenario in [Return.single, .multiple, .manual, .changeMind] {
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName:suite)!
+            defer { store.removePersistentDomain(forName:suite) }
+            let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+            let before = "saved@example.org"
+            let added = "added@example.org"
+            let c = KindleSettingsWindow(readers:.init(devices:[reader],defaultID:reader.id),
+                senderAddress:before, closesMail:false, initialProvider:.gmail,
+                googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+            defer { c.close() }
+            c.connectedGmailAccounts = { [before, "other@example.org"] }
+            c.mailHelpDelay = .milliseconds(35)
+            c.mailSearchLimit = .milliseconds(90)
+            c.mailRefreshInterval = .milliseconds(10)
+            var accounts = [String]()
+            var reads = 0
+            c.loadAccounts = { reads += 1; return accounts }
+            var launches = 0
+            c.openExternalURL = { _ in launches += 1; return true }
+            var changes = [String]()
+            c.onSaveSender = { address,_ in changes.append(address) }
+            var menus = [AddressMenu]()
+            c.presentSetupSenderMenu = { menu,_,_ in menus.append(menu) }
+            let progress = SetupProgress(store:store)
+            progress.save(.sender)
+            c.beginSetup(progress)
+            guard let step = c.setupScreen,
+                  let panel = step.subviews.compactMap({$0 as? ProviderPanel}).first else {
+                throw TestFailure(message:"Missing Mail card")
+            }
+            panel.choose?(false)
+            try waitForUI("Expected Mail to open") { panel.returnFromMail != nil }
+            let returned = Notification(name:NSWindow.didBecomeKeyNotification,object:c.window)
+            c.windowDidBecomeKey(returned)
+            try waitForUI("No new address during the first search") { panel.mailSpinner.isHidden && reads > 1 }
+            try expect(menus.isEmpty && changes.isEmpty && step.picker?.verifiedAddress == before &&
+                       c.senderProvider == .gmail && step.primary.isEnabled, "An empty search preserves Gmail")
+            try expect(!panel.mailHelpLink.isHidden, "Offer help after timeout even with the menu closed")
+            let previousReads = reads
+            accounts = scenario == .multiple ? [added,before] : [added,added.uppercased()]
+            if scenario == .changeMind {
+                panel.choose?(true)
+                menus.last?.performActionForItem(at:1)
+                c.windowDidBecomeKey(returned)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.13))
+                try expect(changes == ["other@example.org"] && c.senderProvider == .gmail && reads == previousReads,
+                           "A manual Gmail choice ends the pending Mail addition")
+                continue
+            }
+            if scenario == .manual {
+                panel.choose?(false)
+            } else {
+                c.windowDidResignKey(Notification(name:NSWindow.didResignKeyNotification,object:c.window))
+                c.windowDidBecomeKey(returned)
+            }
+            try waitForUI("Late Mail address should be read again") { reads > previousReads && panel.mailSpinner.isHidden }
+            try expect(launches == 1 && panel.mailHelpLink.isHidden, "Late addresses hide help without reopening Mail")
+            if scenario == .single {
+                try expect(menus.isEmpty && changes == [added] && c.senderProvider == .mail &&
+                           step.picker?.verifiedAddress == added && step.primary.isEnabled && c.setupScreen === step,
+                           "One late address replaces Gmail and waits on the sender step")
+                c.windowDidBecomeKey(returned)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+                try expect(changes == [added] && reads == previousReads + 1, "Consume the pending addition only once")
+                guard let selected = step.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                    throw TestFailure(message:"Missing selected Mail card")
+                }
+                let connected = localized("✓ Подключено", "✓ Connected")
+                for attempt in 1...2 {
+                    selected.choose?(false)
+                    try waitForUI("Reopen the list of Mail senders") { menus.count == attempt }
+                    let list = menus[attempt-1]
+                    list.menuDidClose(list)
+                    try expect(selected.mailFeedback.stringValue == added && selected.mailFeedback.toolTip == added &&
+                               selected.mailBadge.stringValue == connected && selected.mailBadge.superview?.isHidden == false &&
+                               selected.mailSpinner.isHidden && step.primary.isEnabled && step.picker?.verifiedAddress == added &&
+                               changes == [added] && c.senderProvider == .mail,
+                               "Closing the sender list must keep the late address and Connected visible when Continue is enabled")
+                }
+                step.advance?()
+                try expect(c.setupScreen?.page == .amazon && c.setupScreen?.subviews.compactMap { $0 as? NSTextField }
+                    .contains { $0.stringValue.contains(added) } == true, "Continue uses the displayed Mail address")
+            } else {
+                if scenario == .multiple {
+                    try expect(menus.isEmpty, "Do not open the menu for multiple matches")
+                    panel.choose?(false)
+                }
+                guard let menu = menus.first else { throw TestFailure(message:"No menu after explicit click") }
+                try expect(menus.count == 1 && changes.isEmpty && c.senderProvider == .gmail &&
+                           menu.items.first?.title == added && menu.items.first?.view?.subviews.contains {
+                               ($0 as? NSTextField)?.stringValue == localized("Новый","New")
+                           } == true, "Keep manual choice and mark late addresses in the first menu")
+                menu.performActionForItem(at:0)
+                try expect(changes == [added] && c.senderProvider == .mail, "Choose a late sender manually")
+            }
+        }
+    }
+
+    @MainActor private final class TestMailProcess: LookupMailProcess {
+        var isHidden = true
+        var isActive = false
+        var isTerminated = false
+        var quitRequests = 0
+
+        func terminate() -> Bool {
+            quitRequests += 1
+            return true
+        }
+    }
+
+    private static func mailLookupCleanup(_ directory: URL) throws {
+        let session = MailLookupSession(idleDelay: .milliseconds(50))
+        let mail = TestMailProcess()
+        let request = session.begin()
+        session.didLaunch(mail, for: request)
+        _ = session.begin()
+        session.end()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.09))
+        try expect(mail.quitRequests == 0, "One of two overlapping reads is still active")
+        session.end()
+        _ = session.begin()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.09))
+        try expect(mail.quitRequests == 0, "Polling must cancel the previous quit timer")
+        session.end()
+        try waitForUI("Quit hidden Mail once after the final lookup") { mail.quitRequests == 1 }
+        // A subsequent read finding Mail already running does not acquire it.
+        _ = session.begin()
+        session.end()
+        session.closeIfHidden()
+        try expect(mail.quitRequests == 1, "Do not quit already-running Mail or retry a refused quit")
+
+        let onExit = TestMailProcess()
+        session.didLaunch(onExit, for: session.begin())
+        session.end()
+        session.closeIfHidden()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.09))
+        try expect(onExit.quitRequests == 1, "Exiting Drop2Read must not leave a second quit scheduled")
+    }
+
+    private static func mailLookupTakeover(_ directory: URL) throws {
+        let session = MailLookupSession(idleDelay: .milliseconds(40))
+        let mail = TestMailProcess()
+        let pending = session.begin()
+        session.relinquish()
+        session.didLaunch(mail, for: pending)
+        session.end()
+        session.closeIfHidden()
+        try expect(mail.quitRequests == 0, "Taking over while Mail launches invalidates its late result")
+
+        session.didLaunch(mail, for: session.begin())
+        session.end()
+        mail.isActive = true
+        session.relinquish()
+        mail.isActive = false
+        mail.isHidden = true
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        try expect(mail.quitRequests == 0, "Switching back to Drop2Read must not re-arm closing Mail")
+
+        session.didLaunch(mail, for: session.begin())
+        session.relinquish()
+        session.end()
+        session.closeIfHidden()
+        try expect(mail.quitRequests == 0, "Discard picker ownership when a send begins")
+        for (hidden, active, terminated) in [(false, false, false), (true, true, false), (true, false, true)] {
+            mail.isHidden = hidden
+            mail.isActive = active
+            mail.isTerminated = terminated
+            session.didLaunch(mail, for: session.begin())
+            session.end()
+            session.closeIfHidden()
+            try expect(mail.quitRequests == 0, "No quit for a visible, active, or terminated process")
+        }
+    }
+
+    private static func mailSetupActivation(_ directory: URL) throws {
+        for setup in [true, false] {
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+            let sender = "old@example.org"
+            let c = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+                senderAddress: sender, closesMail: false,
+                googleClient: GmailClient(config: .init(client_id: "test", client_secret: "test"), session: .shared))
+            defer { c.close() }
+            var events = [String]()
+            var menus = [AddressMenu]()
+            var accounts = [sender]
+            var canOpen = true
+            c.connectedGmailAccounts = { [] }
+            c.loadAccounts = { accounts }
+            c.presentSetupSenderMenu = { menu,_,_ in menus.append(menu) }
+            c.openExternalURL = { url in
+                events.append(url.lastPathComponent)
+                return canOpen
+            }
+            c.bringMailForward = { events.append("activate") }
+            if setup {
+                let progress = SetupProgress(store: store)
+                progress.save(.sender)
+                c.beginSetup(progress)
+            } else {
+                let root = c.senderAddressMenu(accounts: accounts)
+                root.performActionForItem(at: root.numberOfItems - 1)
+            }
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first else {
+                throw TestFailure(message: "Missing provider choices")
+            }
+            panel.choose?(false)
+            if setup {
+                try waitForUI("Show existing Mail accounts") { !menus.isEmpty }
+                try expect(events.isEmpty, "Reading existing senders must not bring Mail forward")
+                let menu = menus[0]
+                menu.performActionForItem(at: menu.numberOfItems - 1)
+                try expect(events == ["Mail.app"], "Wait for menu tracking to end before activation")
+            }
+            try waitForUI("Add must explicitly activate Mail") { events.count >= 2 }
+            try expect(events == ["Mail.app", "activate"] && panel.returnFromMail != nil,
+                       "One foreground request per explicit Add")
+            accounts.append("new@example.org")
+            c.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: c.window))
+            try waitForUI("Return from Mail completes the addition") { panel.superview == nil }
+            try expect(events.count == 2, "Automatic discovery must not pull the user back to Mail")
+            if setup {
+                guard let next = c.setupScreen?.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                    throw TestFailure(message: "Missing connected provider")
+                }
+                next.choose?(false)
+                try waitForUI("Reopen the list") { menus.count == 2 }
+                canOpen = false
+                menus[1].performActionForItem(at: menus[1].numberOfItems - 1)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+                try expect(events == ["Mail.app", "activate", "Mail.app"] && next.returnFromMail == nil &&
+                           next.mailSpinner.isHidden && next.mailFeedback.textColor == .systemRed,
+                           "A failed open must not activate Mail or leave a pending return")
+            }
+        }
+    }
+
+    private static func interruptedMailSearch(_ directory: URL) throws {
+        for choose in [false, true] {
+            let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+            let c = KindleSettingsWindow(readers:.init(devices:[reader], defaultID:reader.id), senderAddress:"", closesMail:false,
+                googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"), session:.shared))
+            defer { c.close() }
+            var menus: [AddressMenu] = []
+            var selected: [String] = []
+            c.connectedGmailAccounts = { [] }
+            c.presentSetupSenderMenu = { menu,_,_ in menus.append(menu) }
+            c.onSaveSender = { address,_ in selected.append(address) }
+            c.openExternalURL = { _ in true }
+            c.loadAccounts = { ["old@example.org"] }
+            let root = c.senderAddressMenu(accounts: [])
+            root.performActionForItem(at: root.numberOfItems - 1)
+            guard let panel = c.window?.contentView?.subviews.compactMap({$0 as? ProviderPanel}).first else {
+                throw TestFailure(message: "Missing provider panel")
+            }
+            panel.choose?(false)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            var delayed: CheckedContinuation<[String], Never>?
+            c.loadAccounts = { await withCheckedContinuation { delayed = $0 } }
+            c.windowDidBecomeKey(Notification(name:NSWindow.didBecomeKeyNotification, object:c.window))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            try expect(menus.isEmpty && !panel.mailSpinner.isHidden, "Keep menu closed while the Mail reply is pending")
+            panel.choose?(false)
+            guard let menu = menus.first, let delayed else { throw TestFailure(message:"Menu must open before Mail answers") }
+            let oldVisible = menu.items.first?.title == "old@example.org" && menu.numberOfItems == 3 &&
+                !panel.mailSpinner.isHidden && panel.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…")
+            let task = panel.task
+            if choose { menu.performActionForItem(at: 0) } else { menu.menuDidClose(menu) }
+            delayed.resume(returning: ["old@example.org", "late@example.org"])
+            RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+            try expect(oldVisible && task?.isCancelled == true && panel.liveMailMenu == nil && menus.count == 1 &&
+                       panel.mailSpinner.isHidden && panel.mailBadge.superview?.isHidden == true &&
+                       selected == (choose ? ["old@example.org"] : []) && !menu.items.contains { $0.title == "late@example.org" },
+                       "Dismissal or manual selection cancels the lookup and ignores late replies")
+        }
+    }
+
+    private static func missingMailHelp(_ directory: URL) throws {
+        let language = AppLanguage.current
+        defer { AppLanguage.current = language }
+        for locale in AppLanguage.allCases {
+            AppLanguage.current = locale
+            for setup in [true, false] {
+                let suite = UUID().uuidString
+                let store = UserDefaults(suiteName: suite)!
+                defer { store.removePersistentDomain(forName: suite) }
+                let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+                let c = KindleSettingsWindow(readers: .init(devices:[reader], defaultID:reader.id),
+                    senderAddress: "", closesMail: false,
+                    googleClient: GmailClient(config:.init(client_id:"test", client_secret:"test"), session:.shared))
+                defer { c.close() }
+                c.connectedGmailAccounts = { [] }
+                var launches = 0
+                var selected: String?
+                var menus: [AddressMenu] = []
+                c.loadAccounts = { [] }
+                c.openExternalURL = { url in
+                    guard url.lastPathComponent == "Mail.app" else { return false }
+                    launches += 1
+                    return true
+                }
+                c.onSaveSender = { address,_ in selected = address }
+                c.mailHelpDelay = .milliseconds(50)
+                c.mailRefreshInterval = .milliseconds(10)
+                if setup {
+                    let progress = SetupProgress(store: store)
+                    progress.save(.sender)
+                    c.beginSetup(progress)
+                } else {
+                    let add = c.senderAddressMenu(accounts: [])
+                    add.performActionForItem(at: add.numberOfItems - 1)
+                }
+                guard let panel = c.window?.contentView?.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                    throw TestFailure(message: "Missing provider panel")
+                }
+                let original = panel.mailFeedback.stringValue
+                var progressOnCard = false
+                c.presentSetupSenderMenu = { [weak panel] menu,_,_ in
+                    menus.append(menu)
+                    guard let panel, let badge = panel.mailBadge.superview,
+                          let card = panel.mailFeedback.superview as? ProviderCard else { return }
+                    progressOnCard = !badge.isHidden && !panel.mailSpinner.isHidden && card.isEnabled &&
+                        badge.frame.maxX < panel.mailSpinner.frame.minX &&
+                        panel.mailFeedback.frame.maxX < panel.mailSpinner.frame.minX &&
+                        panel.mailFeedback.intrinsicContentSize.width <= panel.mailFeedback.frame.width &&
+                        panel.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…") &&
+                        panel.mailBadge.stringValue == localized("Подключаем…", "Connecting…") &&
+                        card.accessibilityLabel()?.contains(panel.mailBadge.stringValue) == true &&
+                        menu.numberOfItems == 1 && menu.items[0].isEnabled
+                }
+                panel.choose?(false)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                try expect(launches == 1 && menus.isEmpty, "First use still opens Mail for an empty list")
+                let returned = Notification(name: NSWindow.didBecomeKeyNotification, object: c.window)
+                c.windowDidBecomeKey(returned)
+                try expect(menus.isEmpty && !panel.mailSpinner.isHidden && panel.mailHelpLink.isHidden,
+                           "Keep the menu closed and hide help while searching")
+                panel.choose?(false)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.13))
+                let helpTitle = localized("Новый адрес не появился?", "New address missing?")
+                guard menus.count == 1, let menu = menus.first else { throw TestFailure(message: "No empty fallback menu") }
+                try expect(progressOnCard && !panel.mailSpinner.isHidden && panel.mailBadge.superview?.isHidden == false &&
+                           !panel.mailHelpLink.isHidden && panel.mailFeedback.stringValue == localized("Ищем новый адрес…", "Looking for a new address…"),
+                           "Offer help without replacing the search status or stopping the spinner")
+                let addTitle = localized("Добавить учётную запись в «Почте» ↗", "Add an account in Mail ↗")
+                try expect(menu.items.map(\.title) == [addTitle] && menu.items[0].isEnabled &&
+                           panel.mailHelp == nil && selected == nil && c.setupScreen?.primary.isEnabled != true,
+                           "Only Add remains in the empty menu")
+                menu.menuDidClose(menu)
+                try expect(panel.mailFeedback.stringValue == original && panel.mailSpinner.isHidden,
+                           "Dismissing the menu restores the idle description")
+                let link = panel.mailHelpLink
+                guard let mailCard = panel.mailFeedback.superview else { throw TestFailure(message:"Missing Mail card") }
+                try expect(!link.isHidden && link.superview === panel && link.accessibilityRole() == .link &&
+                           link.accessibilityLabel() == helpTitle && link.attributedTitle.string == helpTitle &&
+                           link.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == NSUnderlineStyle.single.rawValue,
+                           "An underlined help link remains visible outside the menu")
+                let subtitle = panel.convert(panel.mailFeedback.bounds, from: panel.mailFeedback)
+                try expect(mailCard.frame.contains(link.frame) && link.frame.maxY <= subtitle.minY &&
+                           abs(link.frame.minX - subtitle.minX) <= 2 && mailCard.frame.minY > 62 &&
+                           link.frame.width >= link.attributedTitle.size().width, "Third line inside the card, clear of the footer")
+                let linkPoint = panel.convert(NSPoint(x: link.frame.midX, y: link.frame.midY), to: panel.superview)
+                let subtitlePoint = panel.convert(NSPoint(x: subtitle.midX, y: subtitle.midY), to: panel.superview)
+                try expect(panel.hitTest(linkPoint) === link && panel.hitTest(subtitlePoint) === mailCard,
+                           "Only the link opens help, the rest of the card opens the address menu")
+                link.performClick(nil)
+                guard let help = panel.mailHelp else { throw TestFailure(message: "Card link must open help") }
+                try expect(help.accountsLink.accessibilityRole() == .link && help.retry.title == localized("Обновить список", "Refresh list"),
+                           "Localized refresh action and Internet Accounts link")
+                guard let card = help.subviews.first,
+                      let firstStep = card.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.hasPrefix("1. ") }),
+                      let steps = help.accountsLink.superview,
+                      let secondStep = steps.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.hasPrefix("2. ") }) else {
+                    throw TestFailure(message: "Missing Mail help steps")
+                }
+                try expect(help.accessibilityLabel() == helpTitle &&
+                           firstStep.stringValue.contains(localized("есть ли нужный аккаунт", "your account is listed")) &&
+                           firstStep.stringValue.contains(localized("включена ли для него «Почта»", "Mail is turned on for it")),
+                           "Check both account presence and Mail access")
+                let detail = secondStep.stringValue
+                guard let refresh = detail.range(of: localized("Подожди немного и обнови список", "Wait a moment and refresh the list")),
+                      let restart = detail.range(of: localized("Если адрес не появится, перезапусти «Почту»", "If the address still doesn’t appear, restart Mail")) else {
+                    throw TestFailure(message: "Missing refresh or conditional restart instructions")
+                }
+                try expect(refresh.upperBound <= restart.lowerBound &&
+                           detail.contains(localized("возможно, «Почта» ещё синхронизирует данные", "it may still be syncing")),
+                           "Suggest waiting and refreshing before restarting Mail")
+                for field in [firstStep, secondStep] {
+                    let measured = field.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: field.frame.width, height: 500))
+                    try expect(measured.height <= field.frame.height, "Show both Mail instructions without clipping")
+                }
+                try expect(help.bounds.contains(card.frame) && firstStep.frame.minY > steps.frame.maxY &&
+                           secondStep.frame.maxY < help.accountsLink.frame.minY && steps.frame.minY > help.retry.frame.maxY,
+                           "Keep the steps, link and actions separate")
+                var accountSettingsOpens = 0
+                let openNormally = c.openExternalURL
+                c.openExternalURL = { url in
+                    guard url == SetupScreen.internetAccountsURL else { return false }
+                    accountSettingsOpens += 1
+                    return accountSettingsOpens == 1
+                }
+                for attempt in 1...2 {
+                    help.accountsLink.performClick(nil)
+                    c.windowDidBecomeKey(returned)
+                    try expect(accountSettingsOpens == attempt && help.superview === c.window?.contentView &&
+                               !secondStep.isHiddenOrHasHiddenAncestor && panel.returnFromMail == nil &&
+                               !panel.mailSpinner.isHidden && menus.count == 1,
+                               "Keep searching with step two visible after both successful and failed settings opens")
+                }
+                c.openExternalURL = openNormally
+                help.cancelOperation(nil)
+                try expect(help.superview == nil && launches == 1 && selected == nil && !link.isHidden,
+                           "Dismissing help leaves the link available and selection unchanged")
+                panel.choose?(false)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+                try expect(menus.count == 2 && menus.last?.items.map(\.title) == [addTitle] && !link.isHidden && launches == 1,
+                           "Reopen the empty menu without launching Mail")
+                if setup {
+                    menus.last?.performActionForItem(at: 0)
+                    try expect(launches == 2 && link.isHidden, "Add hides help and opens Mail again")
+                    c.windowDidBecomeKey(returned)
+                    try waitForUI("Show help without opening the menu") { !link.isHidden }
+                    try expect(menus.count == 2 && !panel.mailSpinner.isHidden, "Help alone never opens the list or ends the search")
+                } else if let last = menus.last {
+                    last.menuDidClose(last)
+                }
+                link.performClick(nil)
+                guard let retry = panel.mailHelp else { throw TestFailure(message: "Missing help for retry") }
+                let count = menus.count
+                var reads = 0
+                let expectedReads = locale == .russian ? 1 : 3
+                c.mailHelpDelay = .seconds(10)
+                c.loadAccounts = {
+                    reads += 1
+                    return reads >= expectedReads ? ["added@example.com"] : []
+                }
+                retry.retry.performClick(nil)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+                try expect(menus.count == count && panel.mailSpinner.isHidden && link.isHidden && reads == expectedReads &&
+                           selected == "added@example.com" && c.senderProvider == .mail && panel.superview == nil,
+                           "A single new address completes the retry without opening the menu")
+            }
+        }
+    }
+
+    private static func finderExtensionAlert(_ directory: URL) throws {
+        let language = AppLanguage.current
+        defer { AppLanguage.current = language }
+        for locale in AppLanguage.allCases {
+            AppLanguage.current = locale
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+            let sender = "sender@example.com"
+            let progress = SetupProgress(store: store)
+            progress.approve(SetupChecks.pair(sender: sender, recipient: reader.address))
+            progress.save(.finder)
+            let controller = KindleSettingsWindow(readers: .init(devices: [reader], defaultID: reader.id),
+                                                  senderAddress: sender, closesMail: false)
+            defer { controller.close() }
+            var enabled = false, running = false
+            var opened = 0
+            controller.manageFinder = { opened += 1 }
+            controller.finderEnabled = { enabled }
+            controller.finderRunning = { running }
+            controller.beginSetup(progress)
+            guard let screen = controller.setupScreen, screen.page == .finder else {
+                throw TestFailure(message: "Missing Finder step")
+            }
+            func dialogs() -> [FinderExtensionOverlay] {
+                screen.subviews.compactMap { $0 as? FinderExtensionOverlay }
+            }
+            let origin = ContinuousClock.now
+            for attempt in 1...5 {
+                let start = origin + .seconds(20 * attempt)
+                enabled = false
+                controller.refreshFinderStatus(now: start - .seconds(1))
+                try expect(dialogs().isEmpty && !screen.primary.isEnabled, "Disabled Finder cannot time out")
+                enabled = true
+                controller.refreshFinderStatus(now: start)
+                controller.refreshFinderStatus(now: start + .milliseconds(4999))
+                try expect(dialogs().isEmpty, "Each startup gets five seconds")
+                controller.refreshFinderStatus(now: start + .seconds(5))
+                controller.refreshFinderStatus(now: start + .seconds(6))
+                guard dialogs().count == 1, let alert = dialogs().first, let card = alert.subviews.first else {
+                    throw TestFailure(message: "Expected exactly one Finder warning")
+                }
+                try expect(alert.accessibilityLabel() == localized("Расширение не запустилось", "Extension didn’t start") &&
+                           alert.retry.title == localized("Открыть настройки", "Open Settings") &&
+                           card.subviews.contains { $0 is FinderSwitchIllustration } &&
+                           screen.message.stringValue.isEmpty && !screen.primary.isEnabled, "Localized recovery instructions")
+                switch attempt {
+                case 1: alert.cancel.performClick(nil)
+                case 2: alert.close.performClick(nil)
+                case 3: alert.cancelOperation(nil)
+                case 4:
+                    alert.retry.performClick(nil)
+                    alert.retry.performClick(nil)
+                default:
+                    enabled = false
+                    controller.refreshFinderStatus(now: start + .seconds(7))
+                    try expect(dialogs().isEmpty, "Switching off dismisses warning")
+                    enabled = true
+                    controller.refreshFinderStatus(now: start + .seconds(8))
+                    controller.refreshFinderStatus(now: start + .seconds(13))
+                    try expect(dialogs().count == 1, "New attempt can warn again")
+                    running = true
+                }
+                controller.refreshFinderStatus(now: start + .seconds(15))
+                try expect(dialogs().isEmpty && opened == (attempt < 4 ? 0 : 1), "Handle each action only once")
+                try expect(screen.primary.isEnabled == running && controller.setupScreen === screen &&
+                           !progress.finished, "Recovery enables Continue without advancing")
+            }
+        }
+    }
+
+    private static func wizardButtonContrast(_ directory: URL) throws {
+        for page in [SetupPage.kindle, .sender, .amazon, .finder] {
+            let screen = SetupScreen(page: page, address: "reader@kindle.com", sender: "sender@example.com")
+            let button = screen.primary
+            screen.appearance = NSAppearance(named: .darkAqua)
+            button.isEnabled = false
+            var inactive: CGFloat = 1
+            screen.effectiveAppearance.performAsCurrentDrawingAppearance { inactive = luminance(button.fillColor) }
+            button.isEnabled = true
+            let active = luminance(button.fillColor)
+            let text = luminance(button.captionColor)
+            try expect(inactive < 0.07 && active > 0.76 && active < 0.88 &&
+                       (active + 0.05) / (text + 0.05) > 10 &&
+                       (active + 0.05) / (inactive + 0.05) > 7,
+                       "Dark wizard action must be distinct from disabled and have dark text")
+            screen.appearance = NSAppearance(named: .aqua)
+            try expect(button.fillColor == KindleTheme.current.strong && button.captionColor == .white,
+                       "Keep the original light appearance after switching back")
+        }
+    }
+
+    private static func savedWizardSender(_ directory: URL) throws {
+        let suite = UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let reader = KindleReader(name: "Kindle", address: "reader@kindle.com")
+        let readers = KindleReaders(devices: [reader], defaultID: reader.id)
+        let email = "shared@gmail.com"
+        let client = GmailClient(config: .init(client_id: "test", client_secret: "test"), session: .shared)
+        let progress = SetupProgress(store: store)
+        store.set([email], forKey: "GoogleSenders")
+        var requests = 0
+        func make(_ address: String) -> KindleSettingsWindow {
+            let window = KindleSettingsWindow(readers: readers, senderAddress: address, closesMail: false,
+                initialProvider: SenderProvider.selected(for: address, in: store), googleClient: client)
+            window.loadAccounts = { requests += 1; return [email] }
+            window.connectedGmailAccounts = { [email] }
+            window.authorizeSetupGmail = { _, _ in requests += 1; return email }
+            window.onSaveSender = { _, _ in requests += 1 }
+            window.beginSetup(progress)
+            return window
+        }
+        func check(_ window: KindleSettingsWindow, _ expected: SenderProvider?) throws {
+            guard let step = window.setupScreen, step.page == .sender,
+                  let panel = step.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                throw TestFailure(message: "Missing sender cards on wizard replay")
+            }
+            let chosen = panel.subviews.compactMap { $0 as? ProviderCard }.filter { $0.selectedProvider }
+            try expect(step.primary.isEnabled == (expected != nil) && chosen.count == (expected == nil ? 0 : 1),
+                       "Only a usable saved choice enables Continue")
+            if let expected {
+                try expect(step.picker?.verifiedAddress == email && chosen.first?.tag == (expected == .gmail ? 1 : 0) &&
+                    chosen.first?.subviews.contains { ($0 as? NSTextField)?.stringValue == email } == true,
+                    "Reuse the correct provider when Mail and Gmail share an address")
+            }
+        }
+        for method in [SenderProvider.mail, .gmail] {
+            method.save(for: email, in: store)
+            progress.save(.ready)
+            let window = make(email)
+            defer { window.close() }
+            window.restartSetup(NSMenuItem())
+            window.setupScreen?.advance?()
+            try check(window, method)
+            window.setupScreen?.advance?()
+            try expect(window.setupScreen?.page == .amazon && requests == 0, "Continue without reselecting or signing in")
+            window.setupScreen?.back?()
+            try check(window, method)
+            progress.save(.sender)
+            let restored = make(email)
+            defer { restored.close() }
+            try check(restored, method)
+        }
+        SenderProvider.mail.save(for: email, in: store)
+        progress.save(.ready)
+        let missing = make(email)
+        defer { missing.close() }
+        missing.refreshSenderConnection(from: ["different@example.com"])
+        missing.restartSetup(NSMenuItem())
+        missing.setupScreen?.advance?()
+        try check(missing, nil)
+        missing.setupSender(email, via: .mail)
+        try check(missing, .mail)
+    }
+
+    private static func missingSenderRecovery(_ directory: URL) throws {
+        let language = AppLanguage.current
+        defer { AppLanguage.current = language }
+        enum Action: CaseIterable { case close, cancel, escape, back, gmail, mail, mailOnly, decline }
+        let reader = KindleReader(name:"Kindle",address:"reader@kindle.com")
+        let second = KindleReader(name:"Work",address:"other@kindle.com")
+        let readers = KindleReaders(devices:[reader,second],defaultID:reader.id)
+        let books = [directory.appendingPathComponent("one.epub"),directory.appendingPathComponent("two.pdf")]
+        let removed = "removed@example.org"
+        let other = "other@example.org"
+        let client = GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared)
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            for action in Action.allCases {
+                let destination = action == .mail ? second : reader
+                var queue = SendQueue()
+                _ = queue.enqueue(.init(urls:books,readerID:action == .mail ? second.id : nil), readers:readers)
+                let suite = UUID().uuidString
+                let store = UserDefaults(suiteName:suite)!
+                defer { store.removePersistentDomain(forName:suite) }
+                let progress = SetupProgress(store:store)
+                progress.save(.ready)
+                let c = KindleSettingsWindow(readers:readers, senderAddress:removed, closesMail:false,
+                    initialProvider:.mail, googleClient:action == .mailOnly ? nil : client)
+                defer { c.close() }
+                c.beginSetup(progress)
+                var menu: AddressMenu?
+                var saves = 0, opens = 0, sends = 0
+                var decision: ((Bool)->Void)?
+                var summary = ""
+                c.connectedGmailAccounts = { [removed] }
+                c.loadAccounts = { [other] }
+                c.openExternalURL = { _ in opens += 1; return false }
+                c.authorizeSetupGmail = { _,_ in opens += 1; return "unexpected@example.org" }
+                c.presentSetupSenderMenu = { value,_,_ in menu = value }
+                c.onSaveSender = { _,_ in saves += 1 }
+                c.confirmResume = { alert,reply in summary = alert.informativeText; decision = reply }
+                let expected = action == .gmail ? removed : other
+                c.onResume = { selection, device, address in
+                    sends += selection.urls == books && device == destination && address == expected ? 1 : 100
+                }
+                c.pause(queue.first!, needsSender:true)
+                guard c.setupScreen == nil, let content = c.window?.contentView,
+                      let alert = content.subviews.compactMap({$0 as? SetupRecoveryOverlay}).first else {
+                    throw TestFailure(message:"Missing Mail sender needs a visible warning instead of the setup wizard")
+                }
+                try expect(c.waiting?.selection.urls == books && progress.finished && decision == nil &&
+                           alert.retry.title == localized("Выбрать отправителя","Choose sender") &&
+                           alert.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.contains { $0.stringValue == removed },
+                           "Warn about the exact missing address without sending or restarting setup")
+                switch action {
+                case .close: alert.close.performClick(nil)
+                case .cancel: alert.cancel.performClick(nil)
+                case .escape: alert.cancelOperation(nil)
+                default:
+                    alert.retry.performClick(nil)
+                    guard c.setupScreen == nil, let panel = content.subviews.compactMap({ $0 as? ProviderPanel }).first else {
+                        throw TestFailure(message:"Show standalone provider cards without setup steps")
+                    }
+                    try expect(panel.subviews.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue == localized("Выбери отправителя","Choose a sender")
+                    } && !panel.subviews.compactMap { $0 as? ProviderCard }.contains { $0.selectedProvider } &&
+                        c.waiting?.selection.urls == books && menu == nil, "Wait for an explicit sender choice")
+                    if action == .back {
+                        panel.subviews.compactMap { $0 as? NSButton }.first { !($0 is ProviderCard) }?.performClick(nil)
+                    } else {
+                        panel.choose?(action == .gmail)
+                        try waitForUI("Show existing accounts before adding a new one") { menu != nil }
+                        try expect(menu?.items.first?.title == expected && decision == nil, "Offer the existing sender")
+                        menu?.performActionForItem(at:0)
+                        try expect(panel.superview == nil && c.setupScreen == nil && saves == 1 && decision != nil &&
+                                   sends == 0 && summary.contains(expected) && summary.contains(destination.address) &&
+                                   c.senderProvider == (action == .gmail ? .gmail : .mail),
+                                   "Confirm the new choice before resuming the pending files")
+                        decision?(action != .decline)
+                        decision?(true)
+                    }
+                }
+                let chose = [.mail,.mailOnly,.gmail,.decline].contains(action)
+                try expect(alert.superview == nil && c.waiting == nil && progress.finished && c.setupScreen == nil &&
+                           opens == 0 && saves == (chose ? 1 : 0) && sends == (chose && action != .decline ? 1 : 0),
+                           "Back or dismissal releases the queue and confirmation sends exactly once")
+            }
+        }
+    }
+
     private static func manualSetupReview(_ directory: URL) throws {
         let saved = AppLanguage.current
         let suite = UUID().uuidString
@@ -1105,7 +2844,7 @@ struct KindleTests {
             c.manageFinder = { opened += 1 }
             if let previous { c.finderEnabled = previous.finderEnabled; c.finderRunning = previous.finderRunning }
             c.onSaveReaders = { _ in writes += 1 }
-            c.onSaveSender = { _ in writes += 1 }
+            c.onSaveSender = { _,_ in writes += 1 }
             c.beginSetup(progress, replacing: previous)
             return c
         }
@@ -1371,7 +3110,9 @@ struct KindleTests {
                 throw TestFailure(message: "Missing support block after setup")
             }
             let support = footer.subviews.compactMap { $0 as? DonationButton }
-            try expect(footer.frame.minY == 0 && footer.frame.maxY == DonationFooter.height && ready.bounds.height == 576 && ready.primary.frame.minY > footer.frame.maxY &&
+            try expect(footer.frame.minY == 0 &&
+                       footer.frame.maxY == KindleSettingsWindow.Layout.footerHeight &&
+                       ready.bounds.height == 576 && ready.primary.frame.minY > footer.frame.maxY &&
                        footer.frame.midX == ready.bounds.midX && support.count == 2 &&
                        support.contains { $0.image != nil && $0.frame.size == NSSize(width: 96, height: 96) } &&
                        footer.subviews.contains { ($0 as? NSBox)?.boxType == .separator } &&
@@ -1582,7 +3323,7 @@ struct KindleTests {
               let close = dialog.subviews.compactMap({$0 as? NSButton}).first else {
             throw TestFailure(message: "Нет английской инструкции")
         }
-        try checkGuideAlignment(dialog, text, close)
+        try checkGuideAlignment(dialog, text, close, gmailAvailable: false)
         try expect(plainGuide(text.string).hasPrefix("About the app\n") && plainGuide(text.string).contains("switch between them as needed") &&
                    plainGuide(text.string).contains("Limits") && !plainGuide(text.string).contains("Delivery status") && plainGuide(text.string).contains("control Mail") &&
                    plainGuide(text.string).contains("Add Sender Address") && plainGuide(text.string).contains("up to \(KindleSelection.maxAttachments) files") &&
@@ -1604,7 +3345,7 @@ struct KindleTests {
         for (host, row, languages) in [(window, palette, englishTabs), (ruWindow, russianRow, picker)] {
             guard let root = host.contentView, let form = addressForm(in: root),
                   let languageLabel = row.subviews.compactMap({ $0 as? NSTextField }).first,
-                  let switchRow = root.subviews.first(where: { $0.identifier?.rawValue == "CloseMailRow" }),
+                  let switchRow = root.subviews.first(where: { $0.identifier?.rawValue == "SoundRow" }),
                   let field = form.subviews.compactMap({ $0 as? NSTextField }).first(where: {
                       ["Адрес Kindle", "Kindle address"].contains($0.stringValue)
                   }) else { throw TestFailure(message: "Нет заголовков настроек") }
@@ -1616,7 +3357,7 @@ struct KindleTests {
                        row.convert(languageLabel.frame, to: root).minX == form.convert(field.frame, to: root).minX,
                        "В строке оформления нужны только подпись языка и переключатель")
             let height = root.frame.height
-            try expect(height == (host === window ? 530 : 532), "Высота окна учитывает блок поддержки")
+            try expect(height == (host === window ? 566 : 568), "Ссылка в шапке не увеличивает окно настроек")
             for width: CGFloat in [488,360,410,488] {
                 host.setContentSize(NSSize(width: width, height: height))
                 root.layoutSubtreeIfNeeded()
@@ -1624,7 +3365,7 @@ struct KindleTests {
                 try expect((18...19).contains(gap) && row.frame.height == 30 &&
                            row.bounds.contains(languages.frame) && languages.frame.minX > languageLabel.frame.maxX &&
                            abs(languages.frame.midY - languageLabel.frame.midY) <= 0.5,
-                           "Между автозакрытием Почты и выбором языка не должно быть пустой строки")
+                           "Между звуком и выбором языка не должно быть пустой строки")
             }
         }
         try expect(MailDeliveryStatus.sent.title == "Sent" &&
@@ -1717,9 +3458,12 @@ struct KindleTests {
                    "Должен остаться только выбор языка без подписи и переключателя шапки")
         let originalOpacity: [CGFloat] = [0.26, 0.35, 0.29, 0.44, 0.30]
         try expect(zip(HeaderBackground.sparks, originalOpacity).allSatisfy { abs($0.alpha - $1 * 0.5525) < 0.00001 } &&
-                   HeaderBackground.sparks.map(\.diameter) == [20, 50, 30, 13, 10.5],
+                   HeaderBackground.sparks.map(\.diameter) == [21, 50, 24, 13, 11],
                    "Размеры и контраст пяти искр в шапке")
-        let centers: [(CGFloat, CGFloat)] = [(286,63),(361,79),(431,64),(453.5,28),(325,32)]
+        let large = HeaderBackground.sparks[1]
+        try expect(large.y + large.diameter / 2 <= 72 && large.x + large.diameter / 2 == 376 - 24,
+                   "Большая звезда выше текста, в 24 пт от RU/EN")
+        let centers: [(CGFloat, CGFloat)] = [(253, 72), (327, 47), (411, 54), (450, 28), (277, 28)]
         for width: CGFloat in [488, 410, 360, 488] {
             window.setContentSize(NSSize(width: width, height: content.bounds.height))
             content.layoutSubtreeIfNeeded()
@@ -1741,8 +3485,8 @@ struct KindleTests {
                        "Искры должны оставлять зазор после текста")
             if width == 488 && AppLanguage.current == .russian {
                 // Measure each centre in a local crop, excluding nearby sparks.
-                for (x, y) in centers {
-                    let radius = Int((x == 361 ? 27 : x == 431 ? 17 : 12) * scale)
+                for ((x, y), spark) in zip(centers, HeaderBackground.sparks) {
+                    let radius = Int(ceil((spark.diameter / 2 + 2) * scale))
                     func midpoint(_ center: CGFloat, _ ink: (Int) -> Bool) -> CGFloat {
                         let px = Int(center * scale)
                         let pixels = ((px - radius)..<(px + radius)).filter(ink)
@@ -1752,19 +3496,18 @@ struct KindleTests {
                     let midY = midpoint(y) { bitmap.colorAt(x: Int(x * scale), y: $0) != base }
                     let midX = midpoint(x) { bitmap.colorAt(x: $0, y: Int(y * scale)) != base }
                     try expect(abs(midY - y) <= 0.5 && abs(midX - x) <= 0.5,
-                               "Неверное положение искры 04 при x = \(x), y = \(y)")
+                               "Неверное положение искры при x = \(x), y = \(y)")
                 }
                 guard let form = addressForm(in: content),
                       let lastPixel = (0..<bitmap.pixelsWide).last(where: {
                           bitmap.colorAt(x: $0, y: Int(28 * scale)) != base
-                      }) else { throw TestFailure(message: "Не найден край искры 04 или поля") }
+                      }) else { throw TestFailure(message: "Не найден край правой звезды или поля") }
                 let tip = CGFloat(lastPixel + 1) / scale
                 let fields = form.subviews.compactMap { $0 as? NSBox }
                 let edges = fields.map { form.convert($0.frame, to: content).maxX }
-                print("  Header 04 @", scale, "tip", tip, "field edges", edges)
                 try expect(edges.count == 2 && edges.allSatisfy {
-                    abs(tip - $0) <= 0.5 / scale
-                }, "Правый луч крайней звезды должен совпадать с правым краем обоих полей")
+                    abs(($0 - tip) - 3.5) <= 0.5 / scale
+                }, "Правый луч звезды должен отступать на 3,5 пт от правого края полей")
             }
         }
     }
@@ -1824,7 +3567,7 @@ struct KindleTests {
         print("  Guide layout", AppLanguage.current.rawValue, text.bounds.size)
     }
 
-    private static func checkGuideAlignment(_ dialog: NSView, _ text: NSTextView, _ close: NSButton) throws {
+    private static func checkGuideAlignment(_ dialog: NSView, _ text: NSTextView, _ close: NSButton, gmailAvailable: Bool) throws {
         guard let title = dialog.subviews.compactMap({ $0 as? NSTextField }).first else {
             throw TestFailure(message: "Нет заголовка инструкции")
         }
@@ -1860,12 +3603,16 @@ struct KindleTests {
         let manual = localized("Настройка вручную", "Manual setup")
         let wizardPath = localized("Drop2Read → Открыть мастер настройки…", "Drop2Read → Open Setup Wizard…")
         let wizardText = localized(
-            "Мастер проведёт по всем четырём шагам. Чтобы пройти их ещё раз, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
-            "The wizard guides you through all four steps. To go through them again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place.")
+            "Мастер поможет настроить Drop2Read за несколько простых шагов. Чтобы повторить настройку, в строке меню выбери \(wizardPath) Сохранённые адреса останутся на месте.",
+            "The wizard guides you through setup in a few simple steps. To run it again, choose \(wizardPath) in the menu bar. Your saved addresses will stay in place.")
         let updates = localized("Обновления", "Updates")
         let contents = [about, wizard] + titles + [updates]
-        let introduction = localized("Приложение позволяет отправлять книги на Kindle в пару кликов прямо из Finder. По команде «Отправить в Kindle» в контекстном меню приложение самостоятельно прикрепляет выбранные файлы к письму и отправляет их через «Почту» на твоё устройство.",
-                                     "You can send books to your Kindle directly from Finder in just a couple of clicks. When you choose “Send to Kindle” from the shortcut menu, the app automatically attaches the selected files to an email and sends them to your device through Mail.")
+        let methods = gmailAvailable ? localized("Gmail или «Почту» на Mac", "Gmail or Mail on your Mac")
+                                     : localized("«Почту» на Mac", "Mail on your Mac")
+        let introduction = localized(
+            "По команде «Отправить в Kindle» в контекстном меню Finder Drop2Read прикрепляет выбранные книги к письму и отправляет их на твой адрес Kindle через \(methods).",
+            "When you choose “Send to Kindle” from the Finder shortcut menu, Drop2Read attaches the selected books to an email and sends them to your Kindle address using \(methods).")
+        try expect(text.string.contains("Gmail") == gmailAvailable, "Only offer Gmail in builds with a Google client")
         try expect(plainGuide(text.string).hasPrefix(about + "\n" + introduction + "\n"), "Введение должно объяснять выбор команды Finder")
         try expect(plainGuide(text.string).contains([introduction, wizard, wizardText, manual, titles[0]].joined(separator: "\n")) &&
                    wizardPath == "Drop2Read → " + KindleSettingsWindow.setupWizardCommand, "Wizard instructions match app menu")
@@ -1885,11 +3632,14 @@ struct KindleTests {
                        !$0.isSelectable && $0.action == nil } &&
                    links[1].frame.maxY <= labels[0].frame.minY && labels[0].frame.maxY <= links[2].frame.minY && labels[1].frame.minY >= links[3].frame.maxY &&
                    labels[1].frame.maxY <= links[4].frame.minY, "Два нейтральных заголовка не должны быть ссылками")
+        let captions = [localized("Напрямую, без запуска «Почты»", "Directly, without opening Mail"),
+                        localized("Через приложение «Почта» на Mac", "Using Mail on your Mac")]
+        let captionRanges = gmailAvailable ? captions.map { (plainGuide(storage.string) as NSString).range(of: $0) } : []
         var neutral = true
-        storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { color, _, _ in
-            if (color as? NSColor) != .labelColor { neutral = false }
+        storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { color, range, _ in
+            if (color as? NSColor) != .labelColor && !captionRanges.contains(range) { neutral = false }
         }
-        try expect(neutral, "Весь текст инструкции, включая заголовки и номера, должен быть нейтральным")
+        try expect(neutral, "Only the two method captions may use a secondary text color")
         guard let headerLink = sheet.sheetParent?.contentView?.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == sheet.title }),
               let headerColor = headerLink.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         else { throw TestFailure(message: "Нет ссылки в шапке") }
@@ -1957,7 +3707,10 @@ struct KindleTests {
         }
         let boxes = document.subviews.compactMap { $0 as? NSBox }.filter { $0.boxType == .custom }.sorted { $0.frame.minY < $1.frame.minY }
         try expect(boxes.count == 3, "Нужны подсказки для двух адресов и разрешений")
-        let examples = document.subviews.compactMap { $0 as? NSImageView }.sorted { $0.frame.minY < $1.frame.minY }
+        let examples = document.subviews.compactMap { $0 as? GuideSnapshot }.sorted { $0.frame.minY < $1.frame.minY }
+        let icons = document.subviews.compactMap { $0 as? NSImageView }.filter { !($0 is GuideSnapshot) }.sorted { $0.frame.minY < $1.frame.minY }
+        try expect(icons.count == (gmailAvailable ? 2 : 0), "Show icons only for a choice of two providers")
+        let providerTitles = ["Gmail", localized("Другая почта", "Other email")]
         try expect(examples.count == 3, "Нужны два снимка адресов и пример настройки Finder")
         let sectionTitles = [manual, localized("Отправка", "Sending"), about, wizard, updates]
         let updateText = plainGuide(storage.string).components(separatedBy: "\n" + updates + "\n").last ?? ""
@@ -1987,11 +3740,19 @@ struct KindleTests {
             let kindleSection = localized("Адрес электронной почты Kindle", "Send to Kindle Email")
             if line.contains(kindleSection) { accents = [kindleSection] }
             if line.contains("Add Address") { accents = ["Add a new e-mail address", "Add Address"] }
-            if line.contains(localized("управлять «Почтой»", "control Mail")) {
-                accents = [localized("управлять «Почтой»", "control Mail"), localized("доступ к папке", "access to the folder")]
+            if line.contains(localized("доступ к папке", "access to the folder")) {
+                accents = [localized("доступ к папке", "access to the folder")]
             }
             if line.hasPrefix("1.\t") { accents = [localized("адреса других Kindle", "addresses for other Kindles")] }
-            if line.hasPrefix("2.\t") { accents = [field, AddressMenu.addSenderTitle] }
+            if line.hasPrefix("2.\t") {
+                accents = [field, AddressMenu.addSenderTitle]
+            }
+            var captionRange = NSRange(location: NSNotFound, length: 0)
+            if let provider = providerTitles.firstIndex(where: { line.hasPrefix($0) }) {
+                accents = [providerTitles[provider]]
+                captionRange = (line as NSString).range(of: captions[provider])
+                try expect(captionRange.location != NSNotFound, "Missing provider caption")
+            }
             if line.hasPrefix("3.\t") || line.hasPrefix(localized("Выдели ", "Select one or more")) {
                 accents = [AppLanguage.current.finderCommand]
             }
@@ -2001,8 +3762,10 @@ struct KindleTests {
             let highlights = accents.map { (line as NSString).range(of: $0) }
             try expect(highlights.allSatisfy { $0.location != NSNotFound }, "Не найдено выделение в \(line)")
             for i in 0..<range.length {
-                let expectedFont: NSFont = highlights.contains { NSLocationInRange(i, $0) }
-                    ? .systemFont(ofSize: 13, weight: .semibold) : font
+                let expectedFont: NSFont
+                if NSLocationInRange(i, captionRange) { expectedFont = .systemFont(ofSize: 12) }
+                else if highlights.contains(where: { NSLocationInRange(i, $0) }) { expectedFont = .systemFont(ofSize: 13, weight: .semibold) }
+                else { expectedFont = font }
                 let actual = storage.attribute(.font, at: offset + i, effectiveRange: nil) as? NSFont
                 if actual == expectedFont { continue }
                 try expect((line as NSString).character(at: i) == 0x24D8 && actual?.fontDescriptor.symbolicTraits.contains(.bold) == false,
@@ -2044,9 +3807,53 @@ struct KindleTests {
         let first = localized(
             "Чтобы получать книги на Kindle, введи его адрес в соответствующее поле. В это же поле можно добавить адреса других Kindle и при необходимости переключаться между ними.",
             "To receive books on your Kindle, enter its email address in the Kindle address field. You can add addresses for other Kindles in the same field and switch between them as needed.")
-        let second = localized(
-            "В поле «Адрес отправителя» выбери почту, с которой будут отправляться книги. При нажатии на поле адреса из «Почты» подтянутся автоматически. Если нужного адреса ещё нет в «Почте», нажми «\(AddressMenu.addSenderTitle)».",
-            "In the Sender address field, choose the email address you’ll send books from. When you click the field, your addresses from Mail appear automatically. If the address you want isn’t in Mail yet, click “\(AddressMenu.addSenderTitle)”.")
+        let senderLines = Array((instructions.components(separatedBy: "2.\t").last ?? "").components(separatedBy: "\n").prefix(gmailAvailable ? 3 : 1))
+        let choice = localized("выбери один из двух способов", "choose one of the two options")
+        try expect(senderLines.count == (gmailAvailable ? 3 : 1) &&
+                   senderLines[0].contains(AddressMenu.addSenderTitle) &&
+                   senderLines[0].contains(choice) == gmailAvailable &&
+                   senderLines.last?.contains(localized("управлять «Почтой»", "control Mail")) == true,
+                   "Sender setup includes the add action and explains Mail access")
+        let permission = localized("Отправка электронных писем от вашего имени", "Send email on your behalf")
+        try expect(instructions.contains(permission) == gmailAvailable, "Only show the Google permission when Gmail is available")
+        if gmailAvailable {
+            try expect(senderLines[1].contains(permission) &&
+                       senderLines[1].contains(localized("стоит галочка", "is checked")) &&
+                       senderLines[1].contains(localized("«Продолжить»", "“Continue”")) &&
+                       !senderLines[1].contains(localized("управлять «Почтой»", "control Mail")),
+                       "Gmail consent and Mail automation must be separate")
+            for (i, icon) in icons.enumerated() {
+                let row = senderLines[i + 1]
+                try expect(row.hasPrefix(providerTitles[i]) && row.contains(captions[i] + "\u{2028}"),
+                           "Each method has its own title, caption and instructions")
+                let start = (instructions as NSString).range(of: row).location
+                let caption = start + (row as NSString).range(of: captions[i]).location
+                let end = caption + (captions[i] as NSString).length - 1
+                let body = end + 2
+                let position = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: start))
+                let center = text.frame.minY + layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: start), effectiveRange: nil).midY
+                try expect(icon.image != nil && abs(icon.frame.midY - center) < 1 &&
+                           icon.frame.maxX + 6 <= position.x && icon.frame.minX >= 20 &&
+                           ink(at: start).lowerBound - ink(at: start - 2).upperBound >= 12 &&
+                           abs(ink(at: caption).lowerBound - ink(at: end).lowerBound) < 1 &&
+                           ink(at: body).lowerBound > ink(at: end).upperBound &&
+                           layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: body)).x == position.x,
+                           "Provider icon, heading and body alignment: \(providerTitles[i])")
+                guard let captionColor = storage.attribute(.foregroundColor, at: caption, effectiveRange: nil) as? NSColor else {
+                    throw TestFailure(message: "Missing provider caption color")
+                }
+                for mode in [NSAppearance.Name.aqua, .darkAqua] {
+                    var contrast: CGFloat = 0
+                    NSAppearance(named: mode)?.performAsCurrentDrawingAppearance {
+                        let a = luminance(captionColor.usingColorSpace(.sRGB)!)
+                        let b = luminance(sheet.backgroundColor.usingColorSpace(.sRGB)!)
+                        contrast = (max(a, b) + 0.05) / (min(a, b) + 0.05)
+                    }
+                    try expect(contrast >= 4.5, "Readable provider captions in both appearances")
+                }
+            }
+        }
+        let second = senderLines.joined(separator: "\n")
         let detail = localized(
             "Чтобы найти адрес Kindle, открой «Все настройки» → «Ваша учётная запись» → «Адрес электронной почты Kindle». Там указан адрес, который заканчивается на @kindle.com.",
             "To find your Kindle address, go to All Settings → Your Account → Send to Kindle Email. The address shown there ends in @kindle.com.")
@@ -2065,8 +3872,8 @@ struct KindleTests {
                    instructions.components(separatedBy: second).count == 2,
                    "Нужны два шага с подсказками без повторов, настройка Finder — шаг 3")
         let permissions = localized(
-            "При выборе отправителя или первой отправке разреши приложению управлять «Почтой» и предоставь доступ к папке с книгами.",
-            "When you choose a sender or send books for the first time, allow the app to control Mail and grant it access to the folder containing your books.")
+            "Если macOS запросит доступ к папке с выбранными книгами, разреши его.",
+            "If macOS asks for access to the folder containing your books, allow it.")
         let enable = localized("Чтобы команда «\(command)» появилась в контекстном меню Finder, открой «Системные настройки»",
                                "To add “\(command)” to the Finder shortcut menu, go to System Settings")
         try expect(instructions.contains("3.\t" + enable) &&
@@ -2094,6 +3901,7 @@ struct KindleTests {
             throw TestFailure(message: "Нет снимка системных настроек")
         }
         try expect(instructions.contains(localized("«Источники файлов»", "File Providers")) &&
+                   instructions.contains(localized("выключи расширение и включи его ещё раз", "turn the extension off and back on")) &&
                    extensionImage.accessibilityLabel()?.contains("Drop2Read") == true && photo.size.height == 36 &&
                    extensionImage.frame.minX == box.frame.minX && extensionImage.frame.maxX == box.frame.maxX &&
                    extensionImage.frame.minY > text.frame.minY + ink(at: end).upperBound &&
@@ -2307,15 +4115,122 @@ struct KindleTests {
     }
 
 
-    private static func guideDialog(_ directory: URL) throws {
-        defer { AppLanguage.current = .russian }
-        try checkGuideWindow(.russian)
-        try checkGuideWindow(.english)
+    private static func privacyLink(_ directory: URL) throws {
+        let saved = AppLanguage.current
+        defer { AppLanguage.current = saved }
+        for language in AppLanguage.allCases {
+            AppLanguage.current = language
+            let suite = UUID().uuidString
+            let store = UserDefaults(suiteName: suite)!
+            defer { store.removePersistentDomain(forName: suite) }
+            let progress = SetupProgress(store: store)
+            let reader = KindleReader(name:"Test", address:"reader@kindle.com")
+            let sender = "sender@example.org"
+            let target = "https://escapism-commits.github.io/Drop2Read/" + (language == .english ? "en/" : "") + "privacy/"
+            func check(_ window: KindleSettingsWindow) throws {
+                guard let content = window.window?.contentView,
+                      let link = content.subviews.first(where: { $0.identifier?.rawValue == "PrivacyPolicyLink" }) as? NSButton else {
+                    throw TestFailure(message: "Missing policy in \(String(describing:window.setupScreen?.page))")
+                }
+                let center = NSPoint(x:link.frame.midX,y:link.frame.midY)
+                try expect(!link.isHidden && link.isEnabled && link.accessibilityRole() == .link &&
+                           link.accessibilityLabel() == localized("Политика конфиденциальности", "Privacy Policy") &&
+                           link.attributedTitle.size().width <= link.frame.width && content.bounds.contains(link.frame) &&
+                           content.hitTest(center) === link,
+                           "Privacy link must be visible and clickable above the sender panel")
+                func checkClearance(_ header: HeaderBackground) throws {
+                    let top = header.frame.maxY - link.frame.maxY
+                    guard let image = header.bitmapImageRepForCachingDisplay(in: header.bounds) else {
+                        throw TestFailure(message: "Missing header image")
+                    }
+                    header.cacheDisplay(in: header.bounds, to: image)
+                    let scale = CGFloat(image.pixelsHigh) / header.bounds.height
+                    let columns = Int(link.frame.minX * scale)..<Int(ceil(link.frame.maxX * scale))
+                    let rows = Int((top - 8) * scale)..<Int(ceil((top + link.frame.height) * scale))
+                    let background = image.colorAt(x: 1, y: 1)
+                    try expect(rows.allSatisfy { y in
+                        columns.allSatisfy { x in image.colorAt(x: x, y: y) == background }
+                    },
+                               "Keep 8 pt of clear space above the privacy link in both headers")
+                }
+                if let step = window.setupScreen {
+                    guard let header = step.subviews.compactMap({ $0 as? HeaderBackground }).first,
+                          let picker = step.subviews.compactMap({ $0 as? LanguagePicker }).first,
+                          let subtitle = step.subviews.compactMap({ $0 as? HeaderLabel }).first(where: {
+                              $0.stringValue == localized("Мастер настройки", "Setup Wizard")
+                          }) else { throw TestFailure(message: "Missing setup header") }
+                    try checkClearance(header)
+                    let leading = step.page == .ready ? step.primary.frame : subtitle.frame
+                    try expect(header.frame.contains(link.frame) && link.alignment == .right &&
+                               link.frame.maxX == picker.frame.maxX && link.frame.maxY < picker.frame.minY &&
+                               link.frame.midY == leading.midY && leading.maxX + 8 <= link.frame.minX &&
+                               link.attributedTitle.string == localized("Конфиденциальность ↗", "Privacy Policy ↗") &&
+                               link.toolTip == link.accessibilityLabel(), "Privacy aligns with the right edge of the language picker")
+                    step.setStepVisible(false)
+                    try expect(link.alphaValue == 1, "The header link stays visible between steps")
+                    step.setStepVisible(true)
+                    try expect(step.page == .ready || step.primary.frame.minY == 28, "No empty footer under setup actions")
+                } else {
+                    guard let guide = content.subviews.compactMap({$0 as? NSButton}).first(where: {
+                        $0.title == localized("Инструкция", "Guide")
+                    }) else { throw TestFailure(message: "Missing guide in settings") }
+                    guard let header = content.subviews.compactMap({ $0 as? HeaderBackground }).first,
+                          let form = content.subviews.first(where: { $0.identifier?.rawValue == "AddressForm" })
+                    else { throw TestFailure(message: "Missing settings header or address form") }
+                    let size = content.frame.size
+                    defer { content.setFrameSize(size) }
+                    for width in [size.width, 430, 420, 400, 380, 360] {
+                        content.setFrameSize(NSSize(width: width, height: size.height))
+                        try checkClearance(header)
+                        try expect(link.alignment == .right && link.frame.maxX == width - 28 &&
+                                   link.frame.maxX == form.frame.maxX && link.frame.midY == guide.frame.midY &&
+                                   link.frame.minX >= guide.frame.maxX + 12 && guide.nextKeyView === link &&
+                                   header.frame.contains(link.frame),
+                                   "Settings privacy aligns with the right edge of the form at width \(width)")
+                    }
+                }
+                var opened = [String]()
+                window.openExternalURL = { opened.append($0.absoluteString); return true }
+                let page = window.setupScreen?.page
+                link.performClick(nil)
+                try expect(opened == [target] && window.setupScreen?.page == page, "Localized policy opens without advancing setup")
+            }
+            for page in SetupPage.allCases {
+                let first = page == .kindle
+                let c = KindleSettingsWindow(readers:first ? .init(devices:[]) : .init(devices:[reader],defaultID:reader.id),
+                    senderAddress:first ? "" : sender, closesMail:false,
+                    googleClient:GmailClient(config:.init(client_id:"test",client_secret:"test"),session:.shared))
+                defer { c.close() }
+                c.connectedGmailAccounts = { [] }
+                c.finderRunning = { false }
+                c.finderEnabled = { false }
+                if first {
+                    try check(c)
+                    let menu = c.senderAddressMenu(accounts:[])
+                    menu.performActionForItem(at:menu.numberOfItems-1)
+                    try check(c)
+                    c.window?.contentView?.subviews.compactMap { $0 as? ProviderPanel }.first?.goBack?()
+                }
+                if page == .finder { progress.approve(SetupChecks.pair(sender:sender,recipient:reader.address)) }
+                progress.save(page)
+                c.beginSetup(progress,showCompletion:page == .ready)
+                try expect(c.setupScreen?.page == page, "Expected \(page) for privacy test")
+                try check(c)
+            }
+        }
     }
 
-    private static func checkGuideWindow(_ language: AppLanguage) throws {
+    private static func guideDialog(_ directory: URL) throws {
+        defer { AppLanguage.current = .russian }
+        for language in [AppLanguage.russian, .english] {
+            try checkGuideWindow(language, googleClient: nil)
+            try checkGuideWindow(language, googleClient: GmailClient(config: .init(client_id: "test", client_secret: "test"), session: .shared))
+        }
+    }
+
+    private static func checkGuideWindow(_ language: AppLanguage, googleClient: GmailClient?) throws {
         AppLanguage.current = language
-        let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
+        let controller = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false, googleClient: googleClient)
         guard let window = controller.window, let content = window.contentView,
               let guide = content.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("Инструкция", "Guide") }) else {
             throw TestFailure(message: "Не найдена ссылка на инструкцию")
@@ -2341,7 +4256,7 @@ struct KindleTests {
                        plainGuide(text.string).hasPrefix("О приложении\n") && plainGuide(text.string).contains("Отправка книг на Kindle") &&
                        plainGuide(text.string).contains("Ограничения") &&
                        plainGuide(text.string).contains("«Все настройки» → «Ваша учётная запись» → «Адрес электронной почты Kindle»") &&
-                       plainGuide(text.string).contains("В поле «Адрес отправителя» выбери почту") &&
+                       plainGuide(text.string).contains("В поле «Адрес отправителя» выбери свой почтовый адрес") &&
                        plainGuide(text.string).contains("«Добавить адрес отправителя»") && !plainGuide(text.string).contains("«Добавить адрес Kindle»") &&
                        plainGuide(text.string).contains("Если адреса нет в списке разрешённых") &&
                        plainGuide(text.string).contains("управлять «Почтой»") &&
@@ -2351,7 +4266,7 @@ struct KindleTests {
                        !text.isEditable && close.frame.minY > scroll.frame.maxY,
                        "Инструкция должна прокручиваться отдельно от кнопки закрытия")
             }
-            try checkGuideAlignment(view, text, close)
+            try checkGuideAlignment(view, text, close, gmailAvailable: googleClient != nil)
             try expect(close.title.isEmpty && close.frame.width >= 32 && close.frame.height >= 32 &&
                        close.frame.minX > title.frame.maxX &&
                        title.intrinsicContentSize.width <= title.frame.width && view.bounds.maxX - close.frame.maxX <= 24 &&
@@ -2495,7 +4410,7 @@ struct KindleTests {
         var savedSenders: [String] = []
         var savedToggle: [Bool] = []
         controller.onSaveReaders = { savedReaders.append($0) }
-        controller.onSaveSender = { savedSenders.append($0) }
+        controller.onSaveSender = { value,_ in savedSenders.append(value) }
         controller.onSaveCloseMail = { savedToggle.append($0) }
         controller.show()
         defer { window.orderOut(nil) }
@@ -2681,9 +4596,9 @@ struct KindleTests {
         try expect(buttons.contains { $0.accessibilityLabel() == "Выбрать адрес Kindle" },
                    "В поле Kindle должна быть стрелка выбора адреса")
         let senderHelp = buttons.first { $0.accessibilityLabel() == "Как настроить адрес отправителя" }?.toolTip
-        try expect(senderHelp == "Выбери адрес из «Почты» на Mac. Если его нет в списке, нажми «Добавить адрес отправителя». Лучше использовать адрес, на который зарегистрирован твой аккаунт Amazon.",
+        try expect(senderHelp == "Выбери адрес Gmail или «Почты» на Mac. Если его нет в списке, нажми «Добавить адрес отправителя». Лучше использовать адрес, на который зарегистрирован твой аккаунт Amazon.",
                    "Подсказка ⓘ должна объяснять, откуда берутся адреса и как подключить новый")
-        guard let picker = buttons.first(where: { $0.accessibilityLabel() == "Выбрать адрес из Почты" }),
+        guard let picker = buttons.first(where: { $0.accessibilityLabel() == "Выбрать адрес отправителя" }),
               let sender = form.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "Адрес отправителя" }) else {
             throw TestFailure(message: "Стрелка или поле отправителя не найдены")
         }
@@ -2915,7 +4830,7 @@ struct KindleTests {
         controller.loadAccounts = { [] }
         guard let content = controller.window?.contentView,
               let form = addressForm(in: content),
-              let picker = form.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == "Выбрать адрес из Почты" }),
+              let picker = form.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == "Выбрать адрес отправителя" }),
               let indicator = form.subviews.compactMap({ $0 as? NSProgressIndicator }).first,
               let label = form.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Загружаем адреса…" }),
               let sender = form.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "Адрес отправителя" }) else {
@@ -2956,7 +4871,7 @@ struct KindleTests {
         window.makeFirstResponder(sender)
         try expect(sender.currentEditor() == nil, "Список отправителей не должен открывать текстовый редактор")
         var fieldWasFocusedAtOpen = true
-        controller.onSaveSender = { selected = $0 }
+        controller.onSaveSender = { value,_ in selected = value }
         controller.openExternalURL = { url in
             openedURLs.append(url)
             fieldWasFocusedAtOpen = sender.currentEditor() != nil
@@ -3012,10 +4927,10 @@ struct KindleTests {
             return accounts
         }
         controller.openExternalURL = { _ in opensSettings }
-        controller.onSaveSender = { selected = $0 }
+        controller.onSaveSender = { value,_ in selected = value }
         let didReturn = Notification(name: NSWindow.didBecomeKeyNotification, object: window)
         controller.windowDidBecomeKey(didReturn)
-        try expect(controller.takeRefreshedSenderMenu() == nil && fetches == 0,
+        try expect(fetches == 0,
                    "Обычное переключение на окно не должно обращаться к Почте")
 
         let menu = controller.senderAddressMenu(accounts: [previous])
@@ -3036,24 +4951,27 @@ struct KindleTests {
         }
         try expect(!feedback.stringValue.isEmpty && selected == nil,
                    "После добавления нужна подсказка без автоматического выбора")
-        guard let refreshed = controller.takeRefreshedSenderMenu() else {
-            throw TestFailure(message: "После возврата новое меню должно быть готово")
-        }
+        var latest:AddressMenu?
+        let button = NSButton()
+        controller.refreshSenderMenu(from:button) { latest = $0 }
+        RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+        guard let refreshed = latest else { throw TestFailure(message:"Missing freshly loaded addresses") }
+        try expect(fetches == 2, "Menu always requests current addresses")
         try expect(refreshed.items.prefix(2).map(\.title) == [previous, added] &&
                    refreshed.items.first?.state == .on && selected == nil,
                    "Обновление должно добавить новый адрес и сохранить прежний выбор")
         refreshed.performActionForItem(at: 1)
-        try expect(selected == added && controller.takeRefreshedSenderMenu() == nil,
+        try expect(selected == added,
                    "Новый адрес должен выбираться из готового списка, который используется один раз")
         controller.windowDidBecomeKey(didReturn)
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-        try expect(fetches == 1, "Следующее переключение на окно не должно запускать повторную загрузку")
+        try expect(fetches == 2, "Следующее переключение на окно не должно запускать повторную загрузку")
 
         accounts = [previous]
         menu.performActionForItem(at: menu.numberOfItems - 1)
         controller.windowDidBecomeKey(didReturn)
         let secondDeadline = Date().addingTimeInterval(2)
-        while fetches < 2 && Date() < secondDeadline {
+        while fetches < 3 && Date() < secondDeadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
         let unavailable = AppLanguage.current == .russian
@@ -3061,13 +4979,13 @@ struct KindleTests {
             : "Address unavailable in Mail. Choose another in the app settings."
         try expect(feedback.stringValue == unavailable && feedback.textColor == .systemRed,
                    "После возврата должна сохраняться ошибка недоступного отправителя")
-        try expect(fetches == 2 && controller.takeRefreshedSenderMenu() == nil,
+        try expect(fetches == 3,
                    "Если новый аккаунт ещё не появился, стрелка должна запросить список заново")
         opensSettings = false
         menu.performActionForItem(at: menu.numberOfItems - 1)
         controller.windowDidBecomeKey(didReturn)
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-        try expect(fetches == 2, "После неудачного перехода автоматическая загрузка не нужна")
+        try expect(fetches == 3, "После неудачного перехода автоматическая загрузка не нужна")
     }
 
     private static func kindleAddressEntry(_ directory: URL) throws {
@@ -3565,8 +5483,8 @@ struct KindleTests {
             let icons = root.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }.filter {
                 $0.action == NSSelectorFromString("showHelp:")
             }
-            try expect(icons.count == 3 && icons.allSatisfy { $0.contentTintColor == .systemGray },
-                       "Все три значка подсказок должны быть системными серыми")
+            try expect(icons.count == 4 && icons.allSatisfy { $0.contentTintColor == .systemGray },
+                       "Все четыре значка подсказок должны быть системными серыми")
             for mode in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
                 window.appearance = NSAppearance(named: mode)
                 window.displayIfNeeded()
@@ -3580,7 +5498,7 @@ struct KindleTests {
                     if mode == .darkAqua {
                         // Sample the centre of the largest spark in design 04.
                         let spark = (0..<bitmap.pixelsWide).compactMap {
-                            bitmap.colorAt(x: $0, y: bitmap.pixelsHigh * 79 / 121)?.usingColorSpace(.sRGB)
+                            bitmap.colorAt(x: $0, y: bitmap.pixelsHigh * 46 / 121)?.usingColorSpace(.sRGB)
                         }.max { $0.redComponent < $1.redComponent }
                         guard let spark else { return }
                         if darkSpark == nil { darkSpark = spark }
@@ -3632,14 +5550,48 @@ struct KindleTests {
 
     private static func systemHelpBackground(_ directory: URL) throws {
         defer { KindleTheme.current = .matcha }
+        let settings = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
+        guard let window = settings.window,
+              let help = settings.helpContent("Подсказка", width: 294)?.view,
+              let text = help.subviews.first as? NSTextView else { throw TestFailure(message: "Нет подсказки") }
+        try expect(!text.drawsBackground && text.string == "Подсказка" && help.bounds.contains(text.frame),
+                   "Текст подсказки должен помещаться на общем фоне")
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 488, height: 498))
+        window.contentView = host
+        guard let overlay = GmailPermissionOverlay(error: GmailError.missingSendPermission, bounds: host.bounds),
+              let card = overlay.subviews.first,
+              let example = card.subviews.first(where: { $0.identifier?.rawValue == "GmailPermissionExample" }),
+              let caption = example.subviews.first as? NSTextField else { throw TestFailure(message: "Нет примера разрешения Gmail") }
+        host.addSubview(overlay)
+        host.addSubview(help)
+        window.setFrameOrigin(NSPoint(x: -9000, y: -8000))
+        defer { window.orderOut(nil) }
+        window.orderFrontRegardless()
         for theme in interfaceThemes {
             KindleTheme.current = theme
-            let settings = KindleSettingsWindow(readers: KindleReaders(devices: []), senderAddress: "", closesMail: false)
-            guard let view = settings.helpContent("Подсказка", width: 294)?.view,
-                  let text = view.subviews.first as? NSTextView else { throw TestFailure(message: "Нет подсказки") }
-            try expect((view.layer?.backgroundColor?.alpha ?? 0) == 0 && (view.layer?.borderWidth ?? 0) == 0 &&
-                       !text.drawsBackground && text.string == "Подсказка" && view.bounds.contains(text.frame),
-                       "Подсказка должна пропускать системный фон без цветной рамки")
+            for mode in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+                window.appearance = NSAppearance(named: mode)
+                window.displayIfNeeded()
+                var readable = false
+                window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    @MainActor func contrast(_ view: NSView, y: CGFloat, ink: NSColor?) -> CGFloat {
+                        guard let ink, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 0 }
+                        view.cacheDisplay(in: view.bounds, to: bitmap)
+                        guard let sample = bitmap.colorAt(x: 7, y: Int(y * CGFloat(bitmap.pixelsHigh) / view.bounds.height)),
+                              sample.alphaComponent > 0.99 else { return 0 }
+                        let a = luminance(sample), b = luminance(ink)
+                        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+                    }
+                    guard let fill = card.layer?.backgroundColor.flatMap({ NSColor(cgColor: $0) }),
+                          let button = overlay.retry.fillColor.usingColorSpace(.sRGB) else { return }
+                    let dark = mode == .darkAqua
+                    readable = contrast(example, y: 63, ink: caption.textColor) >= 4.5 &&
+                        contrast(help, y: 8, ink: text.textColor) >= 4.5 &&
+                        (dark ? luminance(fill) < 0.1 : luminance(fill) > 0.9) &&
+                        (!dark || abs(button.redComponent - button.greenComponent) < 0.01)
+                }
+                try expect(readable, "Контраст подсказок и фон Gmail при смене темы \(theme.rawValue) \(mode)")
+            }
         }
     }
 
@@ -3754,10 +5706,10 @@ struct KindleTests {
                        titles.contains(($0 as? NSButton)?.title ?? "") ||
                        titles.contains(($0 as? NSTextField)?.stringValue ?? "") },
                        "Не должно быть вкладок, заголовка настроек и скрытой таблицы истории")
-            try expect(guide.nextKeyView === address && !form.isHidden && !address.isHiddenOrHasHiddenAncestor &&
+            try expect(guide.nextKeyView?.identifier?.rawValue == "PrivacyPolicyLink" && guide.nextKeyView?.nextKeyView === address && !form.isHidden && !address.isHiddenOrHasHiddenAncestor &&
                        header.frame.maxY == root.bounds.maxY && header.frame.minY - form.frame.maxY == 24 &&
                        root.bounds.contains(form.frame) && form.frame.minX == 28,
-                       "Форма должна идти сразу под шапкой, Tab из инструкции ведёт к адресу")
+                       "Форма должна идти сразу под шапкой, Tab из инструкции ведёт через политику к адресу")
             try expect(views.contains { $0.identifier?.rawValue == "LanguageTabs" } &&
                        views.contains { $0.identifier?.rawValue == "AppearanceRows" } &&
                        views.contains { ($0 as? NSTextField)?.stringValue == "sender@example.com" },

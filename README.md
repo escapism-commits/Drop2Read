@@ -17,21 +17,28 @@
 
 <div align="center">
 
-[Website](https://escapism-commits.github.io/Drop2Read/en/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=en_website) · [Full guide](GUIDE.md) · [What’s new](https://github.com/escapism-commits/Drop2Read/releases/latest)
+[Website](https://drop2read.ru/en/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=en_website) · [Full guide](GUIDE.md) · [What’s new](https://github.com/escapism-commits/Drop2Read/releases/latest)
 
 </div>
 
 ## How it works
 
-Select one or more books in Finder, right-click, and choose **Send to Kindle**. Drop2Read creates an email in Apple Mail, attaches the files, and sends them to your Kindle address. It all happens in the background.
+Every Kindle has its own email address. Right-click a book in Finder and choose **Send to Kindle**. Drop2Read attaches the file to an email and sends it in the background. Once Amazon processes the email, the book appears in your library.
 
 ## Get started
 
-1. **Install Drop2Read.** Open the downloaded DMG and drag Drop2Read to Applications.
-2. **Set it up once.** Open Drop2Read. The Setup Wizard helps you find your Kindle email address, choose a sender in Apple Mail, approve that sender on Amazon, and enable the Finder extension.
-3. **Send your first book.** If macOS asks for access to the folder containing your books, grant access. You can close the Drop2Read window and still send books from Finder.
+1. **Install Drop2Read.** Open the downloaded .dmg file and drag Drop2Read to Applications.
+2. **Set it up once.** Enter your Kindle address, choose a sender and add it to Amazon’s approved list. The Setup Wizard shows you how to enable the Finder extension.
+3. **Send your first book.** Right-click the file in Finder and choose **Send to Kindle**. If macOS asks for access to the folder containing your books, grant access.
 
-[If macOS blocks the app](GUIDE.md#launch) · [Updates](GUIDE.md#updates) · [FAQ](https://escapism-commits.github.io/Drop2Read/en/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=en_faq#faq)
+## Which email account can I use?
+
+- **[Gmail](GUIDE.md#gmail).** Starting with version 1.14.0, you can connect Gmail directly. Drop2Read sends books through the Gmail API without opening Apple Mail.
+- **[Other email](GUIDE.md#mail).** Choose an account from Apple Mail on your Mac, such as iCloud, Yahoo or Outlook.
+
+You can connect multiple addresses and [switch between them](GUIDE.md#settings) in settings. If you already send books through Apple Mail, connecting Gmail is optional.
+
+[If macOS blocks the app](GUIDE.md#launch) · [Updates](GUIDE.md#updates) · [FAQ](https://drop2read.ru/en/?utm_source=github&utm_medium=referral&utm_campaign=readme&utm_content=en_faq#faq)
 
 ## Sending several books at once?
 
@@ -47,7 +54,7 @@ Each email can carry up to 25 files totaling up to 18 MB. Each file must be 18 M
 
 Drop2Read is free and open source under the [GPLv3](LICENSE). If it makes sending books easier for you, you can [support the developer on Boosty](https://boosty.to/its_too_much/donate).
 
-[Building and testing](GUIDE.md#build) · [Privacy](GUIDE.md#privacy)
+[Building and testing](GUIDE.md#build) · [How your data is stored](GUIDE.md#privacy) · [Privacy Policy](https://drop2read.ru/en/privacy/)
 
 Drop2Read is an independent project with no affiliation with Amazon.
 

@@ -2,7 +2,9 @@ import AppKit
 import QuartzCore
 
 enum SetupPage: Int, CaseIterable {
+    // Keep existing raw values stable for saved onboarding progress.
     case kindle, sender, amazon, finder, ready
+    static let standardSteps: [SetupPage] = [.kindle, .sender, .amazon, .finder]
 
     var title: String {
         switch self {
@@ -97,7 +99,7 @@ private final class CompletionArt: NSView {
         defer { context.restoreGState() }
         context.scaleBy(x: bounds.width / 212, y: bounds.height / 76)
         let ink = KindleTheme.current.emphasis
-        let paper = KindleTheme.current.swatch
+        let paper = KindleTheme.current.swatch.inDarkMode(NSColor(white: 0.7, alpha: 1))
         let trail = NSBezierPath()
         trail.move(to: NSPoint(x: 8, y: 29))
         trail.curve(to: NSPoint(x: 68, y: 28), controlPoint1: NSPoint(x: 28, y: 0), controlPoint2: NSPoint(x: 75, y: 6))
@@ -123,7 +125,7 @@ private final class CompletionArt: NSView {
         fold(paper, tip, CGPoint(x: 88, y: 40), wing)
         fold(ink.withAlphaComponent(0.52), tip, wing, tail)
         fold(ink.withAlphaComponent(0.72), tail, crease, CGPoint(x: 127, y: 21))
-        fold(KindleTheme.current.accent, tip, crease, CGPoint(x: 139, y: 9))
+        fold(KindleTheme.current.accent.inDarkMode(.graphiteAction), tip, crease, CGPoint(x: 139, y: 9))
         context.setFillColor(ink.withAlphaComponent(0.36).cgColor)
         for (x,y,size) in [(80,53,12),(176,31,17),(197,48,8),(41,43,7)] {
             KindleGlyph.drawSpark(in: context, center: CGPoint(x: x, y: y), diameter: CGFloat(size))
@@ -133,6 +135,12 @@ private final class CompletionArt: NSView {
 
 final class SetupButton: PointingHandButton {
     private var displaysLink = false
+    var isWizardPrimary = false
+    private var usesLightFill: Bool {
+        isWizardPrimary && isEnabled && effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+    private static let lightFill = NSColor(srgbRed: 232/255, green: 232/255, blue: 237/255, alpha: 1)
+    private static let graphiteText = NSColor(srgbRed: 32/255, green: 32/255, blue: 35/255, alpha: 1)
 
     func useSettingsLinkStyle() {
         displaysLink = true
@@ -145,12 +153,17 @@ final class SetupButton: PointingHandButton {
 
     var fillColor: NSColor {
         guard isEnabled else { return NSColor(white: 0.92, alpha: 1).inDarkMode(NSColor(white: 0.24, alpha: 1)) }
-        let color = KindleTheme.current.strong
+        if usesLightFill {
+            return isHighlighted ? Self.lightFill.shadow(withLevel: 0.15) ?? Self.lightFill : Self.lightFill
+        }
+        let color = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor.graphiteAction : KindleTheme.current.strong
         return isHighlighted ? color.shadow(withLevel: 0.2) ?? color : color
     }
 
     var captionColor: NSColor {
-        isEnabled ? .white :
+        if usesLightFill { return Self.graphiteText }
+        return isEnabled ? .white :
             NSColor(white: 0.49, alpha: 1).inDarkMode(NSColor(white: 0.65, alpha: 1))
     }
 
@@ -346,8 +359,10 @@ final class SetupProgressBar: NSView {
     func segmentColor(at index: Int) -> NSColor {
         let completed = progress - CGFloat(index + 1)
         if completed <= 0 { return accent }
-        if completed >= 1 { return KindleTheme.current.swatch }
-        return accent.blended(withFraction: completed, of: KindleTheme.current.swatch) ?? accent
+        let previous = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 0.55, alpha: 1) : KindleTheme.current.swatch
+        if completed >= 1 { return previous }
+        return accent.blended(withFraction: completed, of: previous) ?? accent
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -402,13 +417,13 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
     private(set) var copyButton: NSButton?
     var copyPasteboard: NSPasteboard = .general
 
-    init(page: SetupPage, address value: String, sender: String) {
+    init(page: SetupPage, address value: String, sender: String, privacyLink: NSButton? = nil) {
         self.page = page
         senderAddress = sender
         let layout = KindleSettingsWindow.Layout.self
         let margin: CGFloat = 28
         let buttonHeight: CGFloat = 34
-        let fieldY = margin + buttonHeight + (page == .sender ? 64 : 48)
+        let fieldY = layout.actionY + buttonHeight + (page == .sender ? 64 : 48)
         let headerY = layout.bounds.height - layout.fullHeaderHeight
         let height = layout.bounds.height
         super.init(frame: layout.bounds)
@@ -432,16 +447,20 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
         addSubview(brand)
         let subtitle = HeaderLabel(labelWithString: localized("Мастер настройки", "Setup Wizard"))
         subtitle.font = .systemFont(ofSize: 14)
-        subtitle.textColor = NSColor.labelColor.withAlphaComponent(0.65)
-        subtitle.frame = NSRect(x: 26, y: brand.frame.minY - 23, width: 260, height: 20)
+        subtitle.textColor = NSColor.black.withAlphaComponent(0.65).inDarkMode(.white.withAlphaComponent(0.65))
+        let subtitleHeight = ceil(subtitle.intrinsicContentSize.height)
+        subtitle.frame = NSRect(x: 26, y: brand.frame.minY - 3 - subtitleHeight, width: 260, height: subtitleHeight)
         subtitle.isHidden = page == .ready
         addSubview(subtitle)
         header.textEnd = max(brand.frame.minX + brand.intrinsicContentSize.width,
                              subtitle.frame.minX + subtitle.intrinsicContentSize.width)
+        if let privacyLink {
+            header.placePrivacyLink(privacyLink, in: self, rightEdge: language.frame.maxX, centerY: subtitle.frame.midY)
+        }
         fixedHeader = subviews
         let instructionsTop = headerY - 80 - margin
         let progressY = instructionsTop + margin + 8
-        let steps = SetupPage.allCases.filter { $0 != .ready }
+        let steps = SetupPage.standardSteps
         if let index = steps.firstIndex(of: page) {
             let n = index + 1
             let count = steps.count
@@ -485,7 +504,7 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
 
         // Keep the header and instructions against the top during window resizing.
         let topViews = subviews.filter { $0 !== stepLabel }
-        for view in topViews { view.autoresizingMask = .minYMargin }
+        for view in topViews { view.autoresizingMask.insert(.minYMargin) }
         let instructionBottom = topViews.map { $0.frame.minY }.min() ?? headerY
 
         if page == .kindle || page == .sender {
@@ -519,13 +538,14 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
         case .ready:
             action = localized("Открыть настройки", "Open settings")
         }
-        message.frame = NSRect(x: 26, y: margin + buttonHeight + (page == .amazon ? 5 : 2), width: 436, height: page == .amazon ? 16 : 38)
+        message.frame = NSRect(x: 26, y: layout.actionY + buttonHeight + (page == .amazon ? 5 : 2), width: 436, height: page == .amazon ? 16 : 38)
         if page == .sender { message.frame.origin.y += 16 }
         message.textColor = page == .finder ? .secondaryLabelColor : .systemRed
         message.font = .systemFont(ofSize: page == .finder ? 14 : 12)
         message.alignment = .left
         addSubview(message)
-        if page != .kindle && page != .ready { button(localized("‹  Назад", "‹  Back"), #selector(previous), 28, margin, 86) }
+        if page != .kindle && page != .ready { button(localized("‹  Назад", "‹  Back"), #selector(previous), 28, layout.actionY, 86) }
+        primary.isWizardPrimary = page != .ready
         primary.title = action
         primary.target = self
         primary.action = #selector(nextStep)
@@ -539,7 +559,7 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
             primary.autoresizingMask = .minYMargin
         } else {
             let width: CGFloat = page == .finder ? 184 : 162
-            primary.frame = NSRect(x: 460-width, y: margin, width: width, height: buttonHeight)
+            primary.frame = NSRect(x: 460-width, y: layout.actionY, width: width, height: buttonHeight)
         }
         addSubview(primary)
         if stepLabel.superview != nil {
@@ -555,7 +575,7 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
             !$0.autoresizingMask.contains(.minYMargin) && !(page == .amazon && $0 === message)
         }
             .map { $0.frame.maxY }.max() ?? primary.frame.maxY
-        let bottomSpace = page == .ready ? DonationFooter.height + 50 - completionOffset : controlsTop + 40
+        let bottomSpace = page == .ready ? layout.footerHeight + 50 - completionOffset : controlsTop + 40
         setFrameSize(NSSize(width: bounds.width, height: height - instructionBottom + bottomSpace))
     }
 
@@ -587,7 +607,7 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
     private func styleAdvice(_ message: NSTextField, text: String) {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
-        message.textColor = NSColor.labelColor.withAlphaComponent(0.79)
+        message.textColor = NSColor.black.withAlphaComponent(0.79).inDarkMode(.white.withAlphaComponent(0.79))
         message.attributedStringValue = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 14), .foregroundColor: message.textColor!,
             .paragraphStyle: paragraph
@@ -702,7 +722,7 @@ final class SetupScreen: NSView, NSTextFieldDelegate {
         // when AppKit redraws a mixed-direction or multi-run paragraph.
         let bodyColor = page == .finder
             ? NSColor(srgbRed: 0.26, green: 0.26, blue: 0.26, alpha: 1).inDarkMode(NSColor(white: 0.78, alpha: 1))
-            : NSColor.labelColor.withAlphaComponent(0.74)
+            : NSColor.black.withAlphaComponent(0.74).inDarkMode(.white.withAlphaComponent(0.74))
         let parts = line.components(separatedBy: "*")
         for (i, part) in parts.enumerated() {
             if inlineLink && i == 1 { continue }
