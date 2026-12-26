@@ -397,9 +397,12 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(nav.includes('href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener"'));
   assert(!page.includes('/stargazers') && !page.includes('id="stars"'));
   assert(!page.includes('github.js'));
-  const installer = 'https://github.com/escapism-commits/Drop2Read/releases/download/v1.14.0/Drop2Read-1.14.0-291.dmg';
+  const installer = 'https://github.com/escapism-commits/Drop2Read/releases/latest/download/Drop2Read.dmg';
   assert(page.includes('class="cta" href="' + installer + '"'));
   assert(!nav.includes(installer));
+  const readme = fs.readFileSync(language === 'ru' ? 'README.ru.md' : 'README.md', 'utf8');
+  assert(readme.includes('<a href="' + installer + '"><img src=".github/media/download-' + language + '.svg"'));
+  for (const text of [readme, page]) assert.doesNotMatch(text, /releases\/download\/[^"\s]+\.dmg/);
   assert(page.split('<footer ')[1].includes('/releases/tag/v1.14.0'));
   assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.14.0</a>'));
   assert(!/forks|followers|Подписчики автора|Форки/i.test(page));

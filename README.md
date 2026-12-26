@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/escapism-commits/Drop2Read/releases/download/v1.14.0/Drop2Read-1.14.0-291.dmg"><img src=".github/media/download-en.svg" alt="Download for Mac" width="236"></a><br>
+  <a href="https://github.com/escapism-commits/Drop2Read/releases/latest/download/Drop2Read.dmg"><img src=".github/media/download-en.svg" alt="Download for Mac" width="236"></a><br>
   <sub>Free · macOS 15+ · Apple silicon and Intel</sub>
 </p>
 
