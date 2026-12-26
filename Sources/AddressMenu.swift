@@ -63,6 +63,7 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
         }
     }
 
+    private let selectGmail: ((String) -> Void)?
     private let select: (String) -> Void
     private let add: (() -> Void)?
     private let remove: ((String) -> Void)?
@@ -72,7 +73,10 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
 
     init(addresses: [String], currentAddress: String, emptyTitle: String? = nil, newAddresses: Set<String> = [],
          addTitle: String = AddressMenu.addKindleTitle,
+         gmailAddresses: [String]? = nil, currentProvider: SenderProvider = .mail,
+         selectGmail: ((String) -> Void)? = nil,
          add: (() -> Void)? = nil, remove: ((String) -> Void)? = nil, select: @escaping (String) -> Void) {
+        self.selectGmail = selectGmail
         self.select = select
         self.add = add
         self.remove = remove
@@ -80,15 +84,15 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
         delegate = self
         minimumWidth = Self.fieldWidth
         let selected = currentAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        for address in addresses {
-            let item = NSMenuItem(title: address, action: #selector(choose(_:)), keyEquivalent: "")
-            item.keyEquivalentModifierMask = []
-            item.target = self
-            item.state = address.caseInsensitiveCompare(selected) == .orderedSame ? .on : .off
-            item.view = addressRow(address, selected: item.state == .on, isNew: newAddresses.contains(address.lowercased()))
-            addItem(item)
+        let providers = gmailAddresses != nil
+        for (index,address) in ((gmailAddresses ?? []) + addresses).enumerated() {
+            let google = index < (gmailAddresses?.count ?? 0)
+            let provider: SenderProvider = google ? .gmail : .mail
+            let isSelected = address.caseInsensitiveCompare(selected) == .orderedSame && (!providers || provider == currentProvider)
+            addItem(addressItem(address, provider: providers ? provider : nil, selected: isSelected,
+                                isNew: !google && newAddresses.contains(address.lowercased())))
         }
-        if addresses.isEmpty, let emptyTitle {
+        if items.isEmpty, let emptyTitle {
             let item = NSMenuItem(title: emptyTitle, action: nil, keyEquivalent: "")
             item.isEnabled = false
             let row = AddressMenuRow(height: 28)
@@ -101,20 +105,60 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
             item.view = row
             addItem(item)
         }
-        if add != nil && !items.isEmpty {
-            let divider = NSMenuItem.separator()
-            divider.view = AddressMenuRow(height: 7)
-            divider.view?.frame.size.width = Self.fieldWidth
-            addItem(divider)
-        }
+        if add != nil && !items.isEmpty { addItem(divider()) }
         if add != nil {
-            let item = NSMenuItem(title: addTitle, action: #selector(addAddress), keyEquivalent: "")
-            item.view = addressRow(addTitle, selected: false, adding: true)
-            item.keyEquivalentModifierMask = []
-            item.setAccessibilityLabel(addTitle)
-            item.target = self
-            addItem(item)
+            appendCommand(addTitle, view: addressRow(addTitle, selected: false, adding: true), action: #selector(addAddress))
         }
+    }
+
+    private func addressItem(_ address: String, provider: SenderProvider?, selected: Bool, isNew: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: address, action: #selector(choose(_:)), keyEquivalent: "")
+        item.keyEquivalentModifierMask = []
+        item.target = self
+        item.tag = provider == .gmail ? 1 : 0
+        item.state = selected ? .on : .off
+        item.view = addressRow(address, provider: provider, selected: selected, isNew: isNew)
+        return item
+    }
+
+    private func divider() -> NSMenuItem {
+        let item = NSMenuItem.separator()
+        item.view = AddressMenuRow(height: 7)
+        item.view?.frame.size.width = Self.fieldWidth
+        return item
+    }
+
+    var onClose: (() -> Void)?
+
+    func menuDidClose(_ menu: NSMenu) {
+        onClose?()
+        onClose = nil
+    }
+
+    func finishMailSearch(accounts: [String], added: Set<String>, current: String) {
+        // Preserve the order and identity of the rows the user can already select.
+        let available = Set(accounts.map { $0.lowercased() })
+        let rows = items.filter { $0.action == #selector(choose(_:)) }
+        for item in rows where !available.contains(item.title.lowercased()) { removeItem(item) }
+        let existing = Set(rows.map { $0.title.lowercased() })
+        let separator = items.first(where: { $0.isSeparatorItem })
+        if accounts.isEmpty, let separator { removeItem(separator) }
+        if !accounts.isEmpty && separator == nil { insertItem(divider(), at: 0) }
+        for address in accounts where !existing.contains(address.lowercased()) {
+            let item = addressItem(address, provider: .mail, selected: current.caseInsensitiveCompare(address) == .orderedSame,
+                                   isNew: added.contains(address.lowercased()))
+            insertItem(item, at: numberOfItems - 2)
+        }
+        update()
+    }
+
+    private func appendCommand(_ title: String, view: NSView, action: Selector) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.view = view
+        item.keyEquivalentModifierMask = []
+        item.setAccessibilityLabel(title)
+        item.target = self
+        addItem(item)
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -124,7 +168,7 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
         add?()
     }
 
-    private func addressRow(_ address: String, selected: Bool, isNew: Bool = false, adding: Bool = false) -> NSView {
+    private func addressRow(_ address: String, provider: SenderProvider? = nil, selected: Bool, isNew: Bool = false, adding: Bool = false) -> NSView {
         let row = AddressMenuRow(height: 28)
         if selected || adding {
             let mark = NSImageView(frame: NSRect(x: 9, y: 7, width: 14, height: 14))
@@ -139,12 +183,22 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
         let action = adding ? #selector(addAddress) : #selector(chooseAddress(_:))
         let pick = NSButton(title: address, target: self, action: action)
         pick.frame = NSRect(x: 28, y: 0, width: row.bounds.width - 28 - (removable ? 36 : 10), height: 28)
+        if let provider {
+            let icon = NSImageView(frame:NSRect(x:28,y:5,width:18,height:18))
+            icon.image = provider.icon
+            icon.toolTip = provider.name
+            pick.tag = provider == .gmail ? 1 : 0
+            row.addSubview(icon)
+            pick.frame.origin.x += 24
+            pick.frame.size.width -= 24
+        }
         pick.autoresizingMask = .width
         pick.isBordered = false
         pick.alignment = .left
         pick.font = .systemFont(ofSize: 13)
-        pick.toolTip = address
-        pick.setAccessibilityLabel(address)
+        let description = provider.map { address + ", " + $0.name } ?? address
+        pick.toolTip = description
+        pick.setAccessibilityLabel(description)
         if let cell = pick.cell as? NSButtonCell {
             cell.usesSingleLineMode = true
             cell.lineBreakMode = .byTruncatingMiddle
@@ -159,7 +213,7 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
                                          y: round((row.bounds.height - badge.frame.height) / 2))
             badge.autoresizingMask = .minXMargin
             pick.frame.size.width = badge.frame.minX - pick.frame.minX - 8
-            pick.setAccessibilityLabel(address + ", " + badge.stringValue)
+            pick.setAccessibilityLabel(description + ", " + badge.stringValue)
             row.addSubview(badge)
         }
         row.addSubview(pick)
@@ -183,7 +237,7 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
 
     @objc private func chooseAddress(_ button: NSButton) {
         cancelTracking()
-        select(button.title)
+        if button.tag == 1, let selectGmail { selectGmail(button.title) } else { select(button.title) }
     }
 
     @objc private func removeAddress(_ button: NSButton) {
@@ -193,6 +247,6 @@ final class AddressMenu: NSMenu, NSMenuDelegate {
     }
 
     @objc private func choose(_ item: NSMenuItem) {
-        select(item.title)
+        if item.tag == 1, let selectGmail { selectGmail(item.title) } else { select(item.title) }
     }
 }

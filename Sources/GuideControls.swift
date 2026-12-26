@@ -166,13 +166,13 @@ final class GuideCircleButton: NSButton {
         let theme = KindleTheme.current
         if symbol == .up {
             if hovered || isHighlighted {
-                theme.accent.withAlphaComponent(isHighlighted ? 0.18 : 0.09).setFill()
+                accent.withAlphaComponent(isHighlighted ? 0.18 : 0.09).setFill()
                 NSBezierPath(ovalIn: bounds.insetBy(dx: 3, dy: 3)).fill()
             }
             return
         }
         let amount: CGFloat = isHighlighted ? 0.26 : (hovered ? 0.12 : 0)
-        let base = theme.actionFill
+        let base = theme.actionFill.inDarkMode(.graphiteAction)
         (base.blended(withFraction: amount, of: .black) ?? base).setFill()
         let x = bounds.midX
         let y = bounds.midY

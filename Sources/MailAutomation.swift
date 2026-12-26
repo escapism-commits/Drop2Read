@@ -2,12 +2,86 @@ import AppKit
 import Carbon
 
 @MainActor
+protocol LookupMailProcess: AnyObject {
+    var isHidden: Bool { get }
+    var isActive: Bool { get }
+    var isTerminated: Bool { get }
+    func terminate() -> Bool
+}
+
+extension NSRunningApplication: LookupMailProcess {}
+
+// Share one hidden launch across concurrent address reads and discovery polls.
+// Never look up a replacement process by bundle ID when it is time to quit.
+@MainActor
+final class MailLookupSession {
+    private let idleDelay: Duration
+    private var owned: LookupMailProcess?
+    private var pendingQuit: Task<Void, Never>?
+    private var reads = 0
+    private var generation = 0
+
+    init(idleDelay: Duration = .seconds(2)) {
+        self.idleDelay = idleDelay
+    }
+
+    func begin() -> Int {
+        pendingQuit?.cancel()
+        pendingQuit = nil
+        reads += 1
+        return generation
+    }
+
+    func didLaunch(_ mail: LookupMailProcess, for request: Int) {
+        // Activation or sending can intervene while openApplication is suspended.
+        guard request == generation else { return }
+        owned = mail
+    }
+
+    func end() {
+        reads -= 1
+        guard reads == 0, owned != nil else { return }
+        pendingQuit = Task { [weak self, idleDelay] in
+            do { try await Task.sleep(for: idleDelay) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.closeIfHidden()
+        }
+    }
+
+    func relinquish() {
+        generation += 1
+        pendingQuit?.cancel()
+        pendingQuit = nil
+        owned = nil
+    }
+
+    func closeIfHidden() {
+        let mail = owned
+        relinquish()
+        guard let mail, !mail.isTerminated, mail.isHidden, !mail.isActive else { return }
+        _ = mail.terminate()
+    }
+}
+
+@MainActor
 final class MailAutomation {
     static let bundleID = "com.apple.mail"
+
+    // Account lookup may have launched Mail hidden. Only an explicit Add action
+    // should transfer focus, and only if the user hasn't switched away meanwhile.
+    static func bringToFrontForSetup() {
+        guard NSApp.isActive,
+              let mail = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first(where: { !$0.isTerminated }) else { return }
+        if mail.isHidden { mail.unhide() }
+        NSApp.yieldActivation(to: mail)
+        _ = mail.activate(from: .current, options: [])
+    }
 
     private let scriptURL: URL
     private let script: NSAppleScript
     private var preparedMail: NSRunningApplication?
+    let lookup = MailLookupSession()
 
     init?() {
         guard let url = Bundle.main.url(forResource: "Send", withExtension: "scpt"),
@@ -63,11 +137,18 @@ final class MailAutomation {
         }.value
     }
 
-    func accounts(waitingFor sender: String? = nil) async throws -> [String] {
+    func accounts(waitingFor sender: String? = nil, prompt: Bool = true) async throws -> [String] {
+        let request = sender == nil ? lookup.begin() : nil
+        if sender != nil { lookup.relinquish() }
+        defer {
+            if request != nil { lookup.end() }
+            else { lookup.relinquish() }
+        }
         let workspace = NSWorkspace.shared
         let mail: NSRunningApplication
         let needsStartup: Bool
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first {
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID)
+            .first(where: { !$0.isTerminated }) {
             mail = running
             needsStartup = !running.isFinishedLaunching
         } else {
@@ -78,6 +159,7 @@ final class MailAutomation {
             options.activates = false
             options.hides = true
             mail = try await workspace.openApplication(at: url, configuration: options)
+            if let request { lookup.didLaunch(mail, for: request) }
             needsStartup = true
         }
 
@@ -90,6 +172,13 @@ final class MailAutomation {
             try await Task.sleep(for: .milliseconds(150))
         }
 
+        if !prompt {
+            let allowed = await Task.detached {
+                let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.mail")
+                return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, false)
+            }.value
+            guard allowed == noErr else { throw Failure(code:-1743,details:"Mail access not granted") }
+        }
         // Retry only the read-only account check. Never resubmit a send after an ambiguous reply.
         var attempts = 0
         while true {
@@ -102,7 +191,7 @@ final class MailAutomation {
                 } else {
                     addresses = strings(in: try run("mailaccounts", arguments: []))
                 }
-                preparedMail = mail
+                if sender != nil { preparedMail = mail }
                 attempts += 1
                 if !needsStartup || clock.now >= deadline || !Self.shouldRetryAccounts(addresses, sender: sender, attempts: attempts) {
                     return Array(Set(addresses)).sorted()
@@ -144,6 +233,7 @@ final class MailAutomation {
     }
 
     func send(_ urls: [URL], tracking: MailTracking, sender: String) throws -> Submission {
+        lookup.relinquish()
         guard tracking.isValid else { return .rejected }
         let files = NSAppleEventDescriptor.list()
         for (index, url) in urls.enumerated() {
