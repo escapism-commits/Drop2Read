@@ -313,7 +313,7 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(cards[1].includes(language === 'ru' ? 'Загружай целые подборки за раз,' : 'Upload an entire collection in one go.'));
   assert(cards[1].includes(language === 'ru' ? 'по письмам' : 'across emails'));
   assert(cards[2].includes(language === 'ru' ? 'С удобного адреса' : 'From your preferred address'));
-  assert(cards[2].includes('Gmail API') && cards[2].includes(language === 'ru' ? 'В версии 1.14.0 появится' : 'Version 1.14.0 will also'));
+  assert(cards[2].includes('Gmail API') && cards[2].includes(language === 'ru' ? 'с любого другого ящика из «Почты»' : 'from any other account in Apple Mail'));
   assert.doesNotMatch(cards[2], /\bMac\b/);
   assert(benefits.includes('class="chapter-break" aria-hidden="true"'));
   const benefitsTitle = language === 'ru' ? 'Меньше действий, больше чтения' : 'Fewer clicks, more reading';
@@ -375,7 +375,7 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(howItWorks[2].includes(language === 'ru' ? 'распределяет их по нескольким' : 'across multiple emails'));
   const sendMethods = answers[3].split('<p>').slice(1);
   assert.equal(sendMethods.length, 4);
-  assert(sendMethods[0].includes('Gmail API') && sendMethods[0].includes('1.13.0') && sendMethods[0].includes('1.14.0'));
+  assert(sendMethods[0].includes('Gmail API'));
   assert(sendMethods[1].includes(language === 'ru' ? '«Другая почта»' : '“Other email”'));
   assert(sendMethods[1].includes(language === 'ru' ? '«Почта» в фоновом режиме' : 'Apple Mail in the background'));
   assert(sendMethods[2].includes(language === 'ru' ? 'как отдельные книги, так и целые подборки' : 'individual books or entire collections'));
