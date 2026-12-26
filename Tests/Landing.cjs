@@ -397,11 +397,11 @@ for (const [file, language] of [['index.html','ru'], ['en/index.html','en']]) {
   assert(nav.includes('href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener"'));
   assert(!page.includes('/stargazers') && !page.includes('id="stars"'));
   assert(!page.includes('github.js'));
-  const installer = 'https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg';
+  const installer = 'https://github.com/escapism-commits/Drop2Read/releases/download/v1.14.0/Drop2Read-1.14.0-291.dmg';
   assert(page.includes('class="cta" href="' + installer + '"'));
   assert(!nav.includes(installer));
-  assert(page.split('<footer ')[1].includes('/releases/tag/v1.13.0'));
-  assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.13.0</a>'));
+  assert(page.split('<footer ')[1].includes('/releases/tag/v1.14.0'));
+  assert(page.includes((language === 'ru' ? 'Версия ' : 'Version ') + '1.14.0</a>'));
   assert(!/forks|followers|Подписчики автора|Форки/i.test(page));
   const footer = page.split('<footer ')[1];
   assert(footer.includes('>' + support + '</a>'));

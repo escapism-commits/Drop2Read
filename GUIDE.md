@@ -9,7 +9,7 @@ Set up Drop2Read once, then send books straight from Finder, even when the Drop2
 <a id="install"></a>
 ## Install Drop2Read
 
-1. [Download Drop2Read for Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg). You’ll need macOS 15 or later on a Mac with Apple silicon or an Intel processor.
+1. [Download Drop2Read for Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.14.0/Drop2Read-1.14.0-291.dmg). You’ll need macOS 15 or later on a Mac with Apple silicon or an Intel processor.
 2. Open the downloaded .dmg file and drag Drop2Read to **Applications**.
 3. Eject the disk image and open Drop2Read from Applications.
 

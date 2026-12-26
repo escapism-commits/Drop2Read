@@ -9,7 +9,7 @@
 <a id="install"></a>
 ## Установка
 
-1. [Скачай Drop2Read для Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.13.0/Drop2Read-1.13.0-229.dmg). Нужна macOS 15 или новее. Подойдут Mac с процессорами Apple Silicon и Intel.
+1. [Скачай Drop2Read для Mac](https://github.com/escapism-commits/Drop2Read/releases/download/v1.14.0/Drop2Read-1.14.0-291.dmg). Нужна macOS 15 или новее. Подойдут Mac с процессорами Apple Silicon и Intel.
 2. Открой скачанный .dmg и перетащи Drop2Read в **«Программы»**.
 3. Извлеки образ и запусти Drop2Read из папки «Программы».
 
