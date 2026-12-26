@@ -28,14 +28,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Drop2Read</string>
   <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.13.0</string>
-  <key>CFBundleVersion</key><string>229</string>
+  <key>CFBundleShortVersionString</key><string>1.14.0</string>
+  <key>CFBundleVersion</key><string>291</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSAppleEventsUsageDescription</key>
-  <string>Отправка выделенных в Finder файлов на твой адрес Kindle через приложение «Почта».</string>
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>local.sendtokindle.settings</string>
@@ -59,6 +57,15 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
+# macOS reads the automation prompt from the app bundle, before any in-app language choice.
+for lang in en ru; do
+    resources="$app/Contents/Resources/$lang.lproj"
+    mkdir -p "$resources"
+    plutil -convert binary1 -o "$resources/InfoPlist.strings" "Assets/$lang.lproj/InfoPlist.strings"
+done
+default_prompt=$(plutil -extract NSAppleEventsUsageDescription raw "$app/Contents/Resources/en.lproj/InfoPlist.strings")
+plutil -insert NSAppleEventsUsageDescription -string "$default_prompt" "$app/Contents/Info.plist"
+
 cat > "$extension/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -68,8 +75,8 @@ cat > "$extension/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Drop2Read</string>
   <key>CFBundleDisplayName</key><string>Drop2Read</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
-  <key>CFBundleShortVersionString</key><string>1.14</string>
-  <key>CFBundleVersion</key><string>17</string>
+  <key>CFBundleShortVersionString</key><string>1.14.0</string>
+  <key>CFBundleVersion</key><string>291</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.FinderSync</string>
@@ -127,7 +134,7 @@ compile() {
     local architecture="$1"
     local -a flags
     flags=(-target "$architecture-apple-macosx15.0" -module-cache-path "$module_cache/cache-$architecture" -O -whole-module-optimization)
-    xcrun swiftc "${flags[@]}" "${update_flags[@]}" Sources/main.swift Sources/AppUpdates.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
+    xcrun swiftc "${flags[@]}" "${update_flags[@]}" Sources/main.swift Sources/AppUpdates.swift Sources/Gmail.swift Sources/MailAutomation.swift Sources/MailDelivery.swift Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/Drop2Read-$architecture"
     xcrun swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
       Sources/FinderAction.swift Sources/KindleGlyph.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/Selection.swift Sources/FinderRequest.swift -o "$build_dir/KindleFinder-$architecture"
 }
@@ -158,6 +165,14 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
+cp docs/icon.png "$app/Contents/Resources/"
+# A standalone image needs the landing hero hill without the reader's fallback or fragment selectors.
+sed -e '/<style>/,/<\/style>/d' -e 's|<path class="reader-hill"[^>]*/>||' docs/hills.svg > "$app/Contents/Resources/hills.svg"
+cp Assets/Google.png "$app/Contents/Resources/Google.png"
+cp Assets/SendStart.wav "$app/Contents/Resources/SendStart.wav"
+if [[ -n "${DROP2READ_GOOGLE_DESKTOP_JSON:-}" ]]; then
+    cp "$DROP2READ_GOOGLE_DESKTOP_JSON" "$app/Contents/Resources/GoogleDesktop.json"
+fi
 cp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
 
 signing_flags=(--force --sign "$signing_identity")

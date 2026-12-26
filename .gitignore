@@ -10,3 +10,7 @@
 .venv/
 __pycache__/
 dist/
+
+# Local Google Cloud OAuth configuration
+client_secret*.json
+GoogleDesktop.json

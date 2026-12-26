@@ -23,6 +23,11 @@ if [[ "${1:-}" == "--build" ]]; then
         export DROP2READ_SPARKLE_PUBLIC_KEY
     fi
     KINDLE_SIGN_IDENTITY=- KINDLE_MODULE_CACHE="$module_cache" zsh ./build.sh "$app"
+    cmp docs/icon.png "$app/Contents/Resources/icon.png"
+    hills="$app/Contents/Resources/hills.svg"
+    grep -Fq "$(grep '<path class="hero-hill"' docs/hills.svg)" "$hills"
+    if grep -Eq 'reader-hill|display:none' "$hills"; then exit 1; fi
+    xmllint --noout "$hills"
     finder="$app/Contents/PlugIns/KindleFinder.appex"
     plutil -lint "$app/Contents/Info.plist" "$finder/Contents/Info.plist"
     for bundle in "$app" "$finder"; do
@@ -31,6 +36,21 @@ if [[ "${1:-}" == "--build" ]]; then
         done
     done
     print "PASS Названия приложения и модуля Finder"
+    for key in CFBundleShortVersionString CFBundleVersion; do
+        [[ "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" == "$(plutil -extract "$key" raw "$finder/Contents/Info.plist")" ]]
+    done
+    print "PASS Версия и номер сборки приложения и расширения Finder совпадают"
+    for lang in en ru; do
+        strings="$app/Contents/Resources/$lang.lproj/InfoPlist.strings"
+        prompt=$(plutil -extract NSAppleEventsUsageDescription raw "$strings")
+        if [[ "$lang" == en ]]; then
+            [[ "$prompt" == *"Mail"*"sender addresses"*"send books"* ]]
+            [[ "$prompt" == "$(plutil -extract NSAppleEventsUsageDescription raw "$app/Contents/Info.plist")" ]]
+        else
+            [[ "$prompt" == *"«Почту»"*"адреса отправителей"*"отправлять книги"* ]]
+        fi
+    done
+    print "PASS Пояснение к управлению Почтой на русском и английском"
     xcrun lipo "$app/Contents/MacOS/Drop2Read" -verify_arch arm64 x86_64
     xcrun lipo "$finder/Contents/MacOS/KindleFinder" -verify_arch arm64 x86_64
     [[ -s "$app/Contents/Resources/Send.scpt" ]]
@@ -48,6 +68,7 @@ if [[ "${1:-}" == "--build" ]]; then
     print "PASS Все размеры иконки приложения"
     cmp LICENSE "$app/Contents/Resources/LICENSE.txt"
     cmp Assets/DonationQR.png "$app/Contents/Resources/DonationQR.png"
+    cmp Assets/SendStart.wav "$app/Contents/Resources/SendStart.wav"
     codesign --verify --deep --strict --all-architectures "$app"
     print "PASS Сборка приложения и модуля Finder"
     if [[ "${DROP2READ_TEST_SPARKLE:-0}" == 1 ]]; then
@@ -73,9 +94,10 @@ if [[ "${1:-}" == "--build" ]]; then
 else
     # Exercise the guide shown in official Sparkle builds without starting an updater.
     xcrun swiftc -D DROP2READ_SPARKLE -module-cache-path "$module_cache" \
-        Sources/Selection.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/FinderRequest.swift Sources/FinderAction.swift Sources/MailDelivery.swift Sources/SendHistory.swift Sources/MailAutomation.swift \
+        Sources/Selection.swift Sources/KindleReaders.swift Sources/AppLanguage.swift Sources/FinderRequest.swift Sources/FinderAction.swift Sources/MailDelivery.swift Sources/SendHistory.swift Sources/Gmail.swift Sources/MailAutomation.swift \
         Sources/SendQueue.swift Sources/AddressMenu.swift Sources/GuideControls.swift Sources/SetupScreen.swift Sources/AmazonActions.swift Sources/KindleInterface.swift Sources/KindleGlyph.swift Sources/KindleTheme.swift \
         Tests/KindleTests.swift -o "$scratch/kindle-tests"
+    cp Assets/Google.png "$scratch/Google.png"
     "$scratch/kindle-tests"
     # Run the production matcher without loading the handlers that talk to Mail.
     {

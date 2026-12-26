@@ -209,7 +209,7 @@ To create a DMG, you’ll need Python 3 and the two libraries listed in `Packagi
   source "$work/env/bin/activate"
   python3 -m pip install -r Packaging/requirements.txt
   zsh ./build.sh "$work/Drop2Read.app"
-  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.14.0-289.dmg"
+  zsh Packaging/dmg.sh "$work/Drop2Read.app" "$PWD/Drop2Read-1.14.0-291.dmg"
 )
 ```
 
