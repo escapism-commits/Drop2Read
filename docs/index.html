@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drop2Read — бесплатный аналог Send to Kindle для Mac</title>
-<meta name="description" content="Отправляй книги на Kindle прямо из Finder в два клика. Выбери один файл или сразу несколько — Drop2Read отправит их через «Почту» на Mac.">
+<meta name="description" content="Отправляй книги на Kindle из Finder в два клика. Drop2Read отправит файлы в фоне напрямую через Gmail или через «Почту» на Mac.">
 <link rel="canonical" href="https://drop2read.ru/">
 <meta name="theme-color" content="#faf9ee">
 <link rel="icon" href="icon.png">
 <link rel="alternate" hreflang="ru" href="https://drop2read.ru/">
 <link rel="alternate" hreflang="en" href="https://drop2read.ru/en/">
-<link rel="stylesheet" href="style.css?v=51">
+<link rel="stylesheet" href="style.css?v=55">
 </head>
 <body id="top">
 <main>
@@ -45,10 +45,33 @@
 <section class="wrap steps" id="start">
 <div class="steps-heading"><h2>Как начать</h2><a href="https://github.com/escapism-commits/Drop2Read/blob/main/GUIDE.ru.md" target="_blank" rel="noopener">Подробная инструкция&nbsp;↗</a></div>
 <ol>
-<li><h3>Установи приложение</h3><p>Открой скачанный DMG и&nbsp;перетащи Drop2Read в&nbsp;«Программы».</p></li>
+<li><h3>Установи приложение</h3><p>Открой скачанный .dmg и&nbsp;перетащи Drop2Read в&nbsp;«Программы».</p></li>
 <li><h3>Пройди настройку</h3><p>Запусти Drop2Read и&nbsp;следуй пошаговым подсказкам на&nbsp;экране.</p></li>
-<li><h3>Отправь первую книгу</h3><p>В&nbsp;Finder выдели одну или несколько книг, нажми правой кнопкой мыши и&nbsp;выбери «Отправить в&nbsp;Kindle».</p></li>
+<li><h3>Отправь первую книгу</h3><p>Нажми на&nbsp;файл правой кнопкой мыши и&nbsp;выбери «Отправить в&nbsp;Kindle».</p></li>
 </ol>
+</section>
+<section class="wrap benefits" aria-labelledby="benefits-title">
+<div class="chapter-break" aria-hidden="true">
+  <svg viewBox="0 0 80 32" fill="currentColor">
+    <path d="M40 1Q41 15 55 16Q41 17 40 31Q39 17 25 16Q39 15 40 1Z"/>
+    <path opacity=".6" d="M8 9Q9 15 15 16Q9 17 8 23Q7 17 1 16Q7 15 8 9ZM72 9Q73 15 79 16Q73 17 72 23Q71 17 65 16Q71 15 72 9Z"/>
+  </svg>
+</div>
+<h2 id="benefits-title">Меньше действий, больше чтения</h2>
+<div class="benefits-grid">
+  <div class="benefit">
+    <h3>Никакой рутины</h3>
+    <p>Отправляй файлы без дополнительных окон, подтверждений и&nbsp;возни с&nbsp;письмами.</p>
+  </div>
+  <div class="benefit">
+    <h3>Всё и&nbsp;сразу</h3>
+    <p>Загружай целые подборки за&nbsp;раз, Drop2Read сам распределит книги по&nbsp;письмам.</p>
+  </div>
+  <div class="benefit">
+    <h3>С&nbsp;удобного адреса</h3>
+    <p>Отправляй книги через «Почту». В&nbsp;версии 1.14.0 появится прямая отправка через Gmail&nbsp;API.</p>
+  </div>
+</div>
 </section>
 <section class="faq" id="faq">
 <svg id="flight" aria-hidden="true" focusable="false" height="160">
@@ -63,11 +86,12 @@
 <div class="wrap"><h2>FAQ</h2><div>
 <details><summary>Зачем нужен Drop2Read, если есть Send&nbsp;to&nbsp;Kindle?</summary><p>Оба приложения позволяют отправлять книги на&nbsp;Kindle прямо из&nbsp;Finder. Разница&nbsp;— в&nbsp;количестве действий и&nbsp;времени, которое на&nbsp;них уходит.</p><p>При отправке через Send&nbsp;to&nbsp;Kindle каждый раз открывается окно приложения, где нужно дождаться синхронизации настроек и&nbsp;подтвердить отправку.</p><p>С&nbsp;Drop2Read достаточно один раз пройти пошаговую настройку и&nbsp;можно забыть о&nbsp;существовании приложения. Нажимаешь на&nbsp;книгу правой кнопкой мыши, выбираешь «Отправить в&nbsp;Kindle»&nbsp;— и&nbsp;всё. Файлы отправляются в&nbsp;фоне.</p><p>А&nbsp;ещё в&nbsp;Send&nbsp;to&nbsp;Kindle для&nbsp;Mac можно отправить до&nbsp;25&nbsp;файлов за&nbsp;раз. С&nbsp;Drop2Read ограничения по&nbsp;количеству файлов нет.</p><p>Ну и&nbsp;Drop2Read всё-таки симпатичнее&nbsp;:)</p></details>
 <details><summary>Приложение бесплатное?</summary><p>Да. У&nbsp;Drop2Read открытый исходный код и лицензия <a href="https://github.com/escapism-commits/Drop2Read/blob/main/LICENSE" target="_blank" rel="noopener">GPLv3&nbsp;↗</a>. Но можно сказать спасибо разработчику <a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">на&nbsp;Boosty&nbsp;↗</a>.</p></details>
-<details><summary>Как работает Drop2Read?</summary><p>Когда ты выбираешь книгу в&nbsp;Finder и&nbsp;нажимаешь «Отправить в&nbsp;Kindle», Drop2Read автоматически создаёт письмо в&nbsp;«Почте» на&nbsp;Mac, прикрепляет к&nbsp;нему файл и&nbsp;отправляет письмо на&nbsp;адрес твоего Kindle. Всё происходит в&nbsp;фоновом режиме. Самому открывать «Почту» и&nbsp;писать письмо не&nbsp;нужно.</p></details>
+<details><summary>Как работает Drop2Read?</summary><p>У&nbsp;каждого Kindle есть собственный адрес электронной почты. Если отправить на&nbsp;него книгу с&nbsp;разрешённого адреса, Amazon добавит её в&nbsp;твою библиотеку.</p><p>Drop2Read автоматизирует этот процесс. Приложение создаёт письмо, прикрепляет выбранные файлы и&nbsp;отправляет их через Gmail&nbsp;API или приложение «Почта».</p><p>Если все книги не&nbsp;помещаются в&nbsp;одно письмо, Drop2Read автоматически распределяет их по&nbsp;нескольким.</p></details>
+<details><summary>Какой способ отправки выбрать&nbsp;— Gmail&nbsp;API или «Почту»?</summary><p>В&nbsp;версии 1.13.0 книги отправляются через «Почту». С&nbsp;версии 1.14.0 можно будет выбрать способ отправки. Если у&nbsp;тебя есть Gmail, рекомендуем подключить его напрямую. Drop2Read будет отправлять книги через Gmail&nbsp;API без запуска дополнительных приложений и&nbsp;ожидания их загрузки.</p><p>Если пользуешься другим почтовым сервисом, выбери «Другая почта». В&nbsp;этом случае Drop2Read будет запускать приложение «Почта» в&nbsp;фоновом режиме, создавать и&nbsp;отправлять письма от&nbsp;твоего имени.</p><p>Оба способа позволяют отправлять как отдельные книги, так и&nbsp;целые подборки. Разница лишь в&nbsp;том, как именно они отправляются.</p><p>Также можно подключить сразу несколько адресов и&nbsp;переключаться между ними в&nbsp;настройках Drop2Read.</p></details>
 <details><summary>На&nbsp;каких компьютерах работает Drop2Read?</summary><p>На&nbsp;Mac с&nbsp;процессорами Apple Silicon и&nbsp;Intel. Нужна macOS&nbsp;15 или новее.</p><p>Версии для&nbsp;Windows пока нет. Она в&nbsp;разработке.</p></details>
 <details id="launch"><summary>Что делать, если Mac блокирует запуск?</summary><p>Если ты скачал Drop2Read <a href="https://github.com/escapism-commits/Drop2Read/releases/latest" target="_blank" rel="noopener">с&nbsp;GitHub&nbsp;↗</a> и&nbsp;доверяешь файлу, открой «Системные настройки» → «Конфиденциальность и&nbsp;безопасность». В&nbsp;разделе «Безопасность» найди Drop2Read, нажми «Все равно открыть» и&nbsp;подтверди запуск.</p></details>
 <details><summary>Какие файлы можно отправить?</summary><p>EPUB, PDF, DOC, DOCX, TXT, RTF, HTML, HTM, JPEG, JPG, PNG, GIF и&nbsp;BMP.</p><p>В&nbsp;одно письмо помещается до&nbsp;25&nbsp;файлов общим размером до&nbsp;18&nbsp;МБ. Если книг больше, Drop2Read разделит их на&nbsp;несколько писем. Каждый файл должен быть не&nbsp;больше 18&nbsp;МБ.</p></details>
-<details><summary>Какие данные обо&nbsp;мне собирает приложение?</summary><p>Drop2Read не&nbsp;передаёт разработчику данные о&nbsp;тебе или твоих книгах. Настройки и&nbsp;адреса хранятся на&nbsp;твоём Mac.</p><p>Книги отправляются на&nbsp;Kindle только по&nbsp;электронной почте и&nbsp;проходят через серверы твоей почтовой службы и&nbsp;Amazon.</p><p>В тестовой версии можно выбрать Gmail. Drop2Read проверяет адрес аккаунта и по твоей команде отправляет выбранные книги на Kindle через Gmail API. Разрешение на чтение писем не требуется. <a href="privacy/#gmail">Политика конфиденциальности</a></p></details>
+<details><summary>Какие данные обо&nbsp;мне собирает приложение?</summary><p>Все настройки и&nbsp;адреса хранятся на&nbsp;твоём Mac. Разработчик не&nbsp;получает доступа к&nbsp;твоим книгам, адресам и&nbsp;переписке.</p><p>При подключении Gmail Drop2Read запрашивает разрешение на&nbsp;отправку писем от&nbsp;твоего имени. Читать твои письма приложение не&nbsp;может.</p><p><a href="privacy/#gmail">Подробнее в&nbsp;политике конфиденциальности</a></p></details>
 <details><summary>Столкнулся с&nbsp;проблемами в&nbsp;настройках?</summary><p>Открой <a href="https://t.me/its_too_much" target="_blank" rel="noopener">канал в&nbsp;Telegram&nbsp;↗</a>, нажми на&nbsp;значок сообщения и&nbsp;напиши разработчику, на&nbsp;каком шаге возникла проблема.</p></details>
 </div></div></section></main>
 <footer class="wrap"><a class="brand" href="#top"><img src="icon.png" alt="" width="47" style="height:auto">Drop2Read</a><div class="links"><a href="privacy/">Политика конфиденциальности</a><a href="https://github.com/escapism-commits/Drop2Read/releases/tag/v1.13.0" target="_blank" rel="noopener">Версия 1.13.0</a><a href="https://github.com/escapism-commits/Drop2Read" target="_blank" rel="noopener">GitHub&nbsp;↗</a><a href="https://boosty.to/its_too_much/donate" target="_blank" rel="noopener">Сказать спасибо&nbsp;↗</a></div>
